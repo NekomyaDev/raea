@@ -187,7 +187,10 @@ server_image = indexer_image_for(None)
 
 # one file indexed as a job (tools/library-index cloud-cli.ts), for a file of any length: raea cloud submits it through
 # the API's POST /v1/index-jobs and collects it with GET /v1/index-jobs/ID on its next alarm (index-run.ts)
-@app.function(image=indexer_image, gpu=GPU, cpu=4, memory=16384, secrets=[secret], timeout=3600, max_containers=12, scaledown_window=120)
+# 2 cores and 8 GiB reserved (4 and 16 until 11-29): a 52 s clip measured 1.9 cores busy and 4.9 GB across its
+# processes, and from 11-17 to 11-29 the app's CPU and memory cost more than its GPU. A job that takes more is billed
+# for what it takes: these are floors, with no limit set
+@app.function(image=indexer_image, gpu=GPU, cpu=2, memory=8192, secrets=[secret], timeout=3600, max_containers=12, scaledown_window=120)
 def index_job(url: str, name: str, kind: str) -> dict:
     import json
     import subprocess as sp
