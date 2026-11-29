@@ -87,7 +87,13 @@ def runs(first, last, k, warm=0):
     return out
 
 
-def price(kind, seconds, cpu=4, memory_gib=16):
+# What a GPU container reserves beside its GPU, billed whether used or not; a run that takes more is billed for what
+# it takes (Modal has no limit set here), so these are floors, not caps. raea's were 4 cores and 16 GiB until 11-29,
+# when a 1080p cut measured 1.4 cores busy and 2.7 GB (the job's last line says each job's); Blender's is unmeasured.
+RESERVED = {"raea": (2, 8), "blender": (4, 16)}
+
+
+def price(kind, seconds, cpu=RESERVED["raea"][0], memory_gib=RESERVED["raea"][1]):
     return prices.cost(kind, cpu=cpu, memory_gib=memory_gib, seconds=seconds)
 
 
@@ -97,21 +103,24 @@ BOOT = 3  # s a container is billed before its Python starts: the bench's cold s
 
 class Bill:
     """What Modal bills for a job's GPU containers: each one's life from its boot (or the job's start, for one an
-    earlier job left up) to its last run's end, plus BOOT and SCALEDOWN, at its kind's price with 4 cores and 16 GiB."""
+    earlier job left up) to its last run's end, plus BOOT and SCALEDOWN, at its kind's price with what `job` ("raea", "blender") reserves."""
 
-    def __init__(self):
-        self.t0, self.tasks = time.time(), {}
+    def __init__(self, job="raea"):
+        self.t0, self.tasks, self.cores, self.peak_mb, self.cpu, self.gib = time.time(), {}, 0.0, 0, *RESERVED[job]
 
     def add(self, r):
         if isinstance(r, dict) and r.get("task"):
             b, e = max(r["boot"], self.t0), r["end"]
             k, b0, e0 = self.tasks.get(r["task"], (r.get("kind"), b, e))
             self.tasks[r["task"]] = (k or r.get("kind"), min(b, b0), max(e, e0))
+            self.cores, self.peak_mb = max(self.cores, r.get("cores") or 0), max(self.peak_mb, r.get("peak_mb") or 0)
         return r
 
     def line(self):
         up = [(k or "L4", e - b + BOOT + SCALEDOWN) for k, b, e in self.tasks.values()]
-        return f"raea farm: billed about ${sum(price(k, s) for k, s in up):.3f}: {len(up)} GPU containers up {sum(s for _, s in up):.0f} s in all"
+        # the busiest run's cores and biggest process, against what each container reserves (farm.py on())
+        used = f"; at most {self.cores:.1f} of {self.cpu} cores busy and {self.peak_mb / 1024:.1f} of {self.gib} GB in one process" if self.cores else ""
+        return f"raea farm: billed about ${sum(price(k, s, self.cpu, self.gib) for k, s in up):.3f}: {len(up)} GPU containers up {sum(s for _, s in up):.0f} s in all{used}"
 
 
 def encode(frames_dir, out, fps, sound, run, start=0, frames=None):
@@ -322,7 +331,7 @@ def blender(args, opts, work, log, render, run, reload=lambda: None, bill=None):
     left = last - first
     k = gpus_for(left, frame_s, start_s, opts["gpus"])
     m = parts_per_gpu(left, k, frame_s, start_s)
-    cost = price(kind, r0["s"] + k * m * start_s + left * frame_s)
+    cost = price(kind, r0["s"] + k * m * start_s + left * frame_s, *RESERVED["blender"])
     parts = f" in {k * m} parts" if m > 1 else ""
     log(f"raea farm: frame {first} on a {kind} in {r0['s']:.1f} s ({frame_s:.1f} s rendering); {left} left on {k} {kind}s{parts}, about ${cost:.3f} in all")
     if opts.get("max_usd") is not None and cost > opts["max_usd"]:
@@ -349,7 +358,7 @@ def dispatch(args, opts, work, log, render, blender_render, cpu_env, run, reload
     if opts.get("gpu"):
         render, blender_render = (f.with_options(gpu=opts["gpu"]) for f in (render, blender_render))
     if args and args[0] == "blender":
-        bill = Bill()
+        bill = Bill("blender")
         code = blender(args, opts, work, log, blender_render, run, reload, bill)
         log(bill.line())
         return code

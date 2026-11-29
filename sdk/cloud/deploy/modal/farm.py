@@ -29,6 +29,7 @@ import contextlib
 import json
 import os
 import re
+import resource
 import shutil
 import subprocess
 import time
@@ -153,16 +154,25 @@ SCENE = None
 BOOTED = time.time()
 
 
+# what this container's last run used: cores busy on average (its processes' CPU time over the run's time) and the
+# biggest of them at its peak, for the job's last line (farm_plan.Bill), so what a GPU container reserves
+# (farm_plan.RESERVED) is held against what renders take (11-29: CPU and memory were 65% on top of the farm's GPU bill)
+USED = {}
+
+
 def life():
-    return {"task": os.environ.get("MODAL_TASK_ID", ""), "boot": BOOTED, "end": time.time()}
+    return {"task": os.environ.get("MODAL_TASK_ID", ""), "boot": BOOTED, "end": time.time(), **USED}
 
 
 def run(cmd, cwd=None, env=None, timeout=6 * 3600):
     t = time.time()
     for d in (CACHES["__GL_SHADER_DISK_CACHE_PATH"], CACHES["XDG_CACHE_HOME"]):
         os.makedirs(d, exist_ok=True)
+    u0 = resource.getrusage(resource.RUSAGE_CHILDREN)
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env={**os.environ, "HOME": "/tmp/home", **CACHES, **(env or {})}, timeout=timeout)
-    return r.returncode, r.stdout + r.stderr, time.time() - t
+    u1, s = resource.getrusage(resource.RUSAGE_CHILDREN), time.time() - t
+    USED.update(cores=round((u1.ru_utime + u1.ru_stime - u0.ru_utime - u0.ru_stime) / max(s, 0.001), 2), peak_mb=round(u1.ru_maxrss / 1024))
+    return r.returncode, r.stdout + r.stderr, s
 
 
 def snapshot(d):
@@ -197,8 +207,15 @@ class Log:
 SCALEDOWN = 2
 
 
-def on(gpus):
-    return dict(gpu=gpus, cpu=4, memory=16384, volumes={ROOT: vol, "/models": models}, timeout=6 * 3600, max_containers=GPUS, scaledown_window=SCALEDOWN)
+def on(gpus, job):
+    import sys
+
+    if HERE not in sys.path:  # at a deploy this file is loaded by path; in a container the image carries the module
+        sys.path.insert(0, HERE)
+    import farm_plan
+
+    cpu, gib = farm_plan.RESERVED[job]
+    return dict(gpu=gpus, cpu=cpu, memory=gib * 1024, volumes={ROOT: vol, "/models": models}, timeout=6 * 3600, max_containers=GPUS, scaledown_window=SCALEDOWN)
 
 
 def kind():
@@ -209,7 +226,7 @@ def kind():
     return prices.kind_of(name)
 
 
-@app.function(**on(RAEA_GPUS))
+@app.function(**on(RAEA_GPUS, "raea"))
 def raea_run(id: str, args: list[str], frames: list[int] | None = None, first: int = 0, probe: bool = False, video: bool = False) -> dict:
     """raea ARGS in the job's folder. With `frames`: those frames to the job's frames/ folder, from frame `first` on,
     as one H.264 run (frames/run-FIRST.mp4, joined by the coordinator without encoding again) when `video`, else PNGs.
@@ -276,7 +293,7 @@ print("RAEA_INFO " + json.dumps({"start": s.frame_start, "end": s.frame_end, "fp
 """
 
 
-@app.function(**on(BLENDER_GPUS))
+@app.function(**on(BLENDER_GPUS, "blender"))
 def blender_run(id: str, blend: str, start: int, end: int, opts: dict) -> dict:
     vol.reload()
     work = f"{JOBS}/{id}/work"
