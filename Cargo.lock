@@ -13913,8 +13913,6 @@ dependencies = [
  "raea-core-facts",
  "raea-core-review",
  "raea-io-home",
- "raea-runtime-cut-plan",
- "raea-runtime-goal-plan",
  "raea-runtime-lod-plan",
  "resvg 0.48.1",
  "serde_json",
@@ -14338,6 +14336,8 @@ dependencies = [
  "raea-app-voice",
  "raea-app-workspace",
  "raea-bevy-plugins",
+ "raea-cli-goal",
+ "raea-cli-refused",
  "raea-core-alloc",
  "raea-core-animate",
  "raea-core-brief",
@@ -14364,6 +14364,26 @@ dependencies = [
  "serde",
  "serde_json",
  "wsx",
+]
+
+[[package]]
+name = "raea-cli-goal"
+version = "0.1.0"
+dependencies = [
+ "raea-app-make",
+ "raea-core-brief",
+ "raea-io-home",
+ "raea-native",
+ "serde_json",
+]
+
+[[package]]
+name = "raea-cli-refused"
+version = "0.1.0"
+dependencies = [
+ "dunce",
+ "raea-io-home",
+ "serde_json",
 ]
 
 [[package]]
@@ -15375,15 +15395,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-runtime-cut-plan"
-version = "0.1.0"
-dependencies = [
- "raea-core-brief",
- "raea-io-soft",
- "serde_json",
-]
-
-[[package]]
 name = "raea-runtime-dom"
 version = "0.1.0"
 dependencies = [
@@ -15512,14 +15523,6 @@ dependencies = [
  "raea-sys-stage",
  "serde_json",
  "wgpu",
-]
-
-[[package]]
-name = "raea-runtime-goal-plan"
-version = "0.1.0"
-dependencies = [
- "raea-core-brief",
- "serde_json",
 ]
 
 [[package]]

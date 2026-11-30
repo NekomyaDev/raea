@@ -40,7 +40,7 @@ first, then the rest of the planned parts, then the parts nobody planned by how 
 since the plan was written is found by reading down it. Under it: each `lod-closer` finding, and any level the plan
 gives a name that no part in the frames goes by. A part seen one level finer than planned is a warning; two or more
 is an error, and `lod` exits 1. `raea render`, `raea scene stage` and `raea check --quick` say the same finding, and
-`raea make status` holds a job at it. A part hidden behind other meshes isn't counted as seen; RAEA_LOD_CHECK=0
+`raea goal check` holds a job at it. A part hidden behind other meshes isn't counted as seen; RAEA_LOD_CHECK=0
 leaves the check out of a render.
 
 `faults` judges the lint's findings as a viewer of the shot would see them. Every frame's camera (up to 48 over the
