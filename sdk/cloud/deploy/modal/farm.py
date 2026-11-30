@@ -76,6 +76,9 @@ BLENDER = os.environ.get("RAEA_FARM_BLENDER", "5.3.0")
 RAEA_GPUS = os.environ.get("RAEA_FARM_RAEA_GPUS", "T4,A10,L4").split(",")
 BLENDER_GPUS = os.environ.get("RAEA_FARM_BLENDER_GPUS", "L40S,RTX-PRO-6000,L4").split(",")
 GPUS = int(os.environ.get("RAEA_FARM_GPUS", "10"))  # Modal Starter's GPU limit; Team's is 50
+# one job's GPUs unless it asks for more: a 1,150-frame cut took all 10 (each drawing 10-20 s), so every other render in
+# the workspace queued behind it with nothing said (11-30, StreetTalk's three agents); 4 lets two or three render at once
+JOB_GPUS = int(os.environ.get("RAEA_FARM_JOB_GPUS", "4"))
 ROOT = "/farm"
 JOBS = f"{ROOT}/jobs"
 
@@ -127,7 +130,11 @@ image = (
           # the job at once instead of installing it on a GPU's clock
           "RAEA_TOKENSYNTH": "/models/tokensynth", "RAEA_TOKENSYNTH_DEVICE": "cuda", "RAEA_AUDIO_AUTOSETUP": "0",
           # Stable Audio Open small on ONNX Runtime with CUDA, as deploy/modal/sao.py installs it (CR25)
-          "RAEA_SAO": "/models/sao"})
+          "RAEA_SAO": "/models/sao",
+          # a video's runs encoded by the ffmpeg CLI's libx264 at the quality's CRF (master 11), not openh264 at a
+          # bitrate: openh264's near-blacks stepped into blocks even at master's 37.7 Mbps, raea check's blotching
+          # failed every Dutch cut, and its agent re-encoded each one with x264 after the render (11-30)
+          "RAEA_MEDIA": "ffmpeg"})
     .add_local_python_source("farm_plan", "farm_media", "prices", "farm_scene")
 )
 
@@ -546,7 +553,7 @@ def api():
         if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
             raise HTTPException(400, "args must be a JSON array of strings: raea's own arguments")
         q = req.query_params
-        opts = {"gpus": min(int(q.get("gpus", GPUS)), GPUS), "gpu": q.get("gpu"), "max_usd": float(q["max_usd"]) if "max_usd" in q else None, "media": q.get("media") == "1"}
+        opts = {"gpus": min(int(q.get("gpus", JOB_GPUS)), GPUS), "gpu": q.get("gpu"), "max_usd": float(q["max_usd"]) if "max_usd" in q else None, "media": q.get("media") == "1"}
         id = str(uuid.uuid4())
         work = f"{JOBS}/{id}/work"
         async with gate.use():

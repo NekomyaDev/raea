@@ -158,4 +158,35 @@ b.add({"code": 1, "out": "no task id"})
 assert "2 GPU containers up 35 s" in b.line(), b.line()
 ok("the bill: each container from its boot or the job's start to its last run, plus its boot and idle seconds")
 
+# a GPU run with no answer yet is said in the log, not waited on in silence; its answer still comes back
+class SlowCall:
+    def __init__(self, waits): self.waits = waits
+    def get(self, timeout=None):
+        if self.waits:
+            self.waits -= 1
+            raise TimeoutError
+        return {"code": 0, "out": "drawn"}
+class SlowGpu:
+    def spawn(self, *a, **kw): return SlowCall(2)
+lines.clear()
+fp.WAIT_SAY_S = 0.01
+assert fp.waited(SlowGpu(), log, "j4", ["render"]) == {"code": 0, "out": "drawn"}
+assert sum("waiting" in l and "GPU run" in l for l in lines) == 2, lines
+ok("a GPU run that hasn't answered is said in the log every WAIT_SAY_S until it does")
+
+# a GPU run that ran out of its own time fails the job, as .remote() did, instead of being waited on forever
+class FunctionTimeoutError(TimeoutError): pass
+class TimedOutCall:
+    def get(self, timeout=None): raise FunctionTimeoutError("Function timeout")
+class TimedOutGpu:
+    def spawn(self, *a, **kw): return TimedOutCall()
+lines.clear()
+try:
+    fp.waited(TimedOutGpu(), log, "j5", ["render"])
+    raise AssertionError("waited() swallowed a function timeout")
+except FunctionTimeoutError:
+    pass
+assert not any("waiting" in l for l in lines), lines
+ok("a GPU run that timed out fails the job instead of being waited on forever")
+
 shutil.rmtree(root)
