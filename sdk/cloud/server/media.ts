@@ -234,3 +234,22 @@ export async function farmInputs(root: string, farm: FarmBlobs, skip: (p: string
 
 /** tar's exclude-from lines for paths that go by hash: each matched as written (glob characters escaped) */
 export const excludes = (media: Media[]) => media.map((m) => "./" + m.path.replace(/[\\*?[\]]/g, (c) => "\\" + c)).join("\n") + "\n"
+
+/** A farm render's manifest with its sound clips named as this machine has them (12-03). Media that went by hash is a
+ *  link on the farm to its cache, so the farm's manifest names each take by the cache's file (.../blobs/OID): raea goal
+ *  check's sound pack found none of them here and checked no edit point of any farm render, so words cut off at a
+ *  clip's end passed every check (StreetTalk's Elfster: "really goo-", "ever sin-"). Each such source becomes the path
+ *  the take has in the project; anything else is left as it is. The count of clips renamed. */
+export function localSources(manifest: { sounds?: { clips?: { src: string }[] } }, media: Pick<Media, "path" | "oid">[], root: string): number {
+  const byOid = new Map(media.map((m) => [m.oid, m.path]))
+  let n = 0
+  for (const c of manifest.sounds?.clips ?? []) {
+    const oid = /(?:^|\/)(?:blobs\/)?([0-9a-f]{64})$/.exec(c.src)?.[1]
+    const p = oid ? byOid.get(oid) : undefined
+    if (p) {
+      c.src = path.join(root, p)
+      n++
+    }
+  }
+  return n
+}

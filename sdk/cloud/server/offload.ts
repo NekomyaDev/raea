@@ -21,7 +21,7 @@ import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { RaeaCloud } from "../src/index.ts"
-import { excluded, excludes as mediaExcludes, farmBlobs, farmInputs, inputs, lfsOf, outputs } from "./media.ts"
+import { excluded, excludes as mediaExcludes, farmBlobs, farmInputs, inputs, lfsOf, localSources, outputs } from "./media.ts"
 
 const REAL = process.env.RAEA_REAL ?? "/opt/raea/bin/raea"
 // flags whose value is a path raea writes; the rest of a render's path arguments are read
@@ -193,6 +193,15 @@ async function main() {
       const man = mi >= 0 ? path.resolve(process.cwd(), args[mi + 1] ?? "") : ""
       const beside = `${made.slice(0, made.length - path.extname(made).length)}.render.json`
       if (man && man !== beside && existsSync(man)) writeFileSync(beside, readFileSync(man))
+      // its takes named as they are here, not as the farm's cache holds them, so every edit point is checked
+      if (byHash.length && existsSync(beside)) {
+        try {
+          const m = JSON.parse(readFileSync(beside, "utf8"))
+          if (localSources(m, byHash, p.root)) writeFileSync(beside, JSON.stringify(m))
+        } catch (e) {
+          say(`${path.basename(beside)}: ${(e as Error).message}`)
+        }
+      }
       say(`raea goal check ${path.basename(made)} --at render`)
       const r = spawnSync(REAL, ["make", "check", made, "--at", "render"], { stdio: "inherit", env: { ...process.env, RAEA_REAL: REAL } })
       if (r.status === 1) {

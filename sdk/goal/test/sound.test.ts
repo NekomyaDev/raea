@@ -2,7 +2,7 @@ import { test } from "bun:test"
 import assert from "node:assert/strict"
 import type { Clip } from "../src/facts.ts"
 import type { Levels } from "../src/media.ts"
-import { balance, busOf, editPoints, nearestGap, type Heard } from "../src/packs/sound.ts"
+import { balance, busOf, editPoints, nearestGap, soundOf, type Heard } from "../src/packs/sound.ts"
 
 test("the sound pack's measures", async () => {
   // the sound pack's measures, on made-up takes
@@ -84,4 +84,16 @@ test("the sound pack's measures", async () => {
   assert.equal(busOf({ ...clip(0, 1), bus: "music", src: "/x/a.mp3" }), "music")
   ok("a clip's kind from its bus, or its file's name when it has none")
 
+})
+
+test("a voice clip, or a take named only by a farm cache's hash, that isn't here fails: its edit points went unchecked", async () => {
+  const oid = "4defd638ad139af6bbbf5d33345677855654b568447a5c98b06dc5b876482035"
+  const f = {
+    manifest: { fps: 30, sounds: { clips: [{ src: `/__modal/volumes/vo-1/blobs/${oid}`, from: 0, to: 30, at: 2 }, { src: "media/raw/a1_hl1.mov", from: 30, to: 60, at: 5 }, { src: "media/music/bed.mp3", from: 0, to: 60, at: 0 }] } },
+    take: () => null,
+  } as never
+  const { findings } = await soundOf(f)
+  // in time order: the music bed (0 s) only warns; the hashed take (0 s) and the missing voice take (1 s) fail
+  assert.deepEqual(findings.map((x) => [x.level, x.at]), [["error", 0], ["warn", 0], ["error", 1]])
+  assert.match(findings[0].says, /^a take named only by its hash isn't on this machine/)
 })

@@ -93,7 +93,7 @@ image = (
     modal.Image.from_registry("debian:trixie-slim", add_python="3.12")
     .apt_install(
         "ca-certificates", "curl", "xz-utils", "zstd", "procps", "ffmpeg",
-        "libasound2t64", "libfontconfig1", "libvulkan1", "mesa-vulkan-drivers", "vulkan-tools",
+        "libasound2t64", "libfontconfig1", "fonts-noto-color-emoji", "libvulkan1", "mesa-vulkan-drivers", "vulkan-tools",
         "libxext6", "libx11-6", "libgl1", "libegl1",
         "libxi6", "libxxf86vm1", "libxfixes3", "libxrender1", "libxkbcommon0", "libsm6", "libice6",
     )
@@ -158,8 +158,15 @@ models = modal.Volume.from_name("raea-models", create_if_missing=True, version=2
 logs = modal.Dict.from_name("raea-farm-logs", create_if_missing=True)
 # the farm's token (RAEA_CLOUD_TOKEN), its own: a CPU box names it as RAEA_CLOUD_GPU_TOKEN
 secret = modal.Secret.from_name(os.environ.get("RAEA_FARM_SECRET", "raea-farm"))
+# /v1/words hears with this Modal app (words.py), in the languages Parakeet TDT v3 knows (its 25 European ones);
+# others, and any failure, go to Whisper on OpenRouter
+WORDS_APP = os.environ.get("RAEA_WORDS_APP", "raea-words")
+WORDS_LANGUAGES = {"bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv", "ru", "uk"}
 # OPENROUTER_API_KEY for /v1/words: raea cloud's own key, the one its library index transcribes with
 words_secret = modal.Secret.from_name(os.environ.get("RAEA_FARM_WORDS_SECRET", "raea-farm-words"))
+# GROQ_API_KEY (12-03, Shane: "if we are going to use whisper, use groq"): the same Whisper large-v3, many times faster
+groq_secret = modal.Secret.from_name(os.environ.get("RAEA_FARM_GROQ_SECRET", "raea-farm-groq"))
+GROQ_WHISPER = os.environ.get("RAEA_GROQ_WHISPER", "whisper-large-v3")
 # a CPU render (the coordinator's sound pass) on lavapipe, with EGL's vendors hidden (docs/cloud.feature CL13)
 CPU_ENV = {"VK_DRIVER_FILES": "/usr/share/vulkan/icd.d/lvp_icd.json", "__EGL_VENDOR_LIBRARY_DIRS": "/nonexistent"}
 
@@ -547,7 +554,7 @@ def scene_run(frames: list[str]) -> list:
     return read_scenes(frames)
 
 
-@app.function(cpu=1, memory=4096, volumes={ROOT: vol}, secrets=[secret, words_secret], timeout=3600)
+@app.function(cpu=1, memory=4096, volumes={ROOT: vol}, secrets=[secret, words_secret, groq_secret], timeout=3600)
 @modal.concurrent(max_inputs=32)
 @modal.asgi_app()
 def api():
@@ -627,8 +634,8 @@ def api():
         return {"raea": RAEA, "blender": BLENDER, "device": {"renders": "gpu", "name": f"raea on {'/'.join(RAEA_GPUS)}, Blender on {'/'.join(BLENDER_GPUS)}, up to {GPUS} at once"}, "farm": True, "jobs": []}
 
     # what's said in a piece of sound, word by word, for a box's `raea words` (server/words.ts): a box has no
-    # transcriber of its own (raea's is parakeet-mlx, Mac only), so the same Whisper large-v3 on OpenRouter that raea
-    # cloud's library index uses (apps/app host/library/words.ts) hears it here. The body is one MP3 piece (16 kHz mono,
+    # transcriber of its own (raea's is parakeet-mlx, Mac only), so the same model on a GPU hears it here (raea-words),
+    # Whisper large-v3 on OpenRouter when that can't. The body is one MP3 piece (16 kHz mono,
     # at most 10 minutes; the box cuts the pieces), the answer its words in the piece's own seconds. 11-25, Shane: "give
     # it whatever we use for indexing and libraries and sync", so agents check the words their cuts say.
 
@@ -662,8 +669,9 @@ def api():
 
         check(req)
         key = os.environ.get("OPENROUTER_API_KEY", "")
-        if not key:
-            raise HTTPException(503, "the farm has no OpenRouter key for words (Modal secret raea-farm-words)")
+        groq = os.environ.get("GROQ_API_KEY", "")
+        if not key and not groq:
+            raise HTTPException(503, "the farm has no Whisper key for words (Modal secrets raea-farm-groq, raea-farm-words)")
         mp3 = await req.body()
         if not mp3:
             raise HTTPException(400, "the body is the sound: an MP3, 16 kHz mono, at most 10 minutes")
@@ -673,7 +681,26 @@ def api():
         if req.query_params.get("language"):
             body["language"] = req.query_params["language"]
 
+        def ask_groq():
+            fields = [("model", GROQ_WHISPER), ("response_format", "verbose_json"), ("timestamp_granularities[]", "word"), ("timestamp_granularities[]", "segment")]
+            if req.query_params.get("language"):
+                fields.append(("language", req.query_params["language"]))
+            b = "raea" + os.urandom(12).hex()
+            data = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields)
+            data += f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="piece.mp3"\r\nContent-Type: audio/mpeg\r\n\r\n'.encode() + mp3 + f"\r\n--{b}--\r\n".encode()
+            r = urllib.request.Request("https://api.groq.com/openai/v1/audio/transcriptions", data=data, headers={"authorization": f"Bearer {groq}", "content-type": f"multipart/form-data; boundary={b}", "user-agent": "raea-farm"})
+            try:
+                with urllib.request.urlopen(r, timeout=300) as f:
+                    return 200, _json.load(f)
+            except urllib.error.HTTPError as e:
+                return e.code, {"error": e.read()[:500].decode("utf8", "replace")}
+
         def ask():
+            if groq:
+                code, got = ask_groq()
+                if code == 200 or not key:
+                    return code, {**got, "_model": f"groq/{GROQ_WHISPER}"}
+                print(f"words: Groq said {code}, so OpenRouter hears it: {got.get('error', '')[:200]}", flush=True)
             r = urllib.request.Request("https://openrouter.ai/api/v1/audio/transcriptions", data=_json.dumps(body).encode(), headers={"authorization": f"Bearer {key}", "content-type": "application/json", "x-title": "raea cloud words"})
             try:
                 with urllib.request.urlopen(r, timeout=300) as f:
@@ -681,11 +708,19 @@ def api():
             except urllib.error.HTTPError as e:
                 return e.code, {"error": e.read()[:500].decode("utf8", "replace")}
 
+        # raea-words first (words.py, 12-03): Parakeet on a GPU, each word's edges on its sound, as raea hears on a Mac.
+        # Whisper's word times are guessed (StreetTalk's out points sat on them, mid-word); it stays as the fallback
+        if not req.query_params.get("language") or req.query_params["language"] in WORDS_LANGUAGES:
+            try:
+                hear = modal.Cls.from_name(WORDS_APP, "Hear")
+                return await hear().words.remote.aio(mp3)
+            except Exception as e:
+                print(f"words: {WORDS_APP} failed, so Whisper hears it: {str(e)[-300:]}", flush=True)
         code, got = await asyncio.to_thread(ask)
         if code != 200:
-            raise HTTPException(502, f"OpenRouter's Whisper said {code}: {got.get('error', '')}")
+            raise HTTPException(502, f"Whisper said {code}: {got.get('error', '')}")
         ws = [{"text": w.get("word", "").strip(), "start": float(w.get("start", 0)), "end": float(w.get("end", w.get("start", 0)))} for w in got.get("words") or [] if w.get("word", "").strip()]
-        return {"model": "openai/whisper-large-v3", "duration": got.get("duration"), "text": got.get("text", ""), "words": ws}
+        return {"model": got.get("_model", "openai/whisper-large-v3"), "duration": got.get("duration"), "text": got.get("text", ""), "words": ws}
 
     @web.post("/v1/jobs")
     async def start(req: Request):

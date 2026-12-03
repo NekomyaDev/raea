@@ -21,7 +21,7 @@ import type { TextLine } from "./place.ts"
 
 /** a line of text the reader found in a frame: [x, y, w, h, text, score], in that frame's pixels */
 export type Read = TextLine
-export type Finding = { level: "error" | "warn" | "note"; kind: "shown" | "dropped" | "none"; at: number; says: string }
+export type Finding = { level: "error" | "warn" | "note"; kind: "shown" | "dropped" | "none" | "uncaptioned"; at: number; says: string }
 
 /** a word or a line as it's compared: lower case letters and digits, nothing else */
 export const letters = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "")
@@ -199,8 +199,43 @@ export function compare(shown: Shown[], heard: Word[]): Finding[] {
   return out.sort((a, b) => a.at - b.at)
 }
 
+/** speech this long (s) and this many words with no caption up is an error, the shorter a warning */
+const BARE = { error: { s: 3, words: 6 }, warn: { s: 1.5, words: 3 } }
+/** the opening a text hook may hold without captions under it (s) */
+const HOOK_S = 5
+
+/** captions are a must wherever someone talks (12-03, Shane: "captions are mandatory"; Elfster's cuts with a text hook
+ *  had none, read from its brief's "captions OR a text hook"): a cut with talking and no captions at all is an error,
+ *  and so is a stretch of talking with none up. A text hook may be on screen beside them; it doesn't stand in for them.
+ *  A brief that wants no captions says so, and the render says it with --despite captions WHY */
+export function uncaptioned(shown: Shown[], heard: Word[], textUp: (t: number) => boolean = () => false): Finding[] {
+  // a brief's "captions OR a text hook, never both" means not both in one frame (12-03, Shane): the hook may hold the
+  // opening alone, so words in the first HOOK_S with other text up are covered by it; anywhere later it's no caption
+  const said = heard.filter((w) => {
+    const k = letters(w.text)
+    return k && !FILLER.has(k) && !(w.start < HOOK_S && textUp(w.start))
+  })
+  if (said.length < BARE.error.words) return []
+  const fix = "caption every line from the words file (whole phrases in the brand's caption style); a text hook goes with the captions, never instead of them. If the brief asks for no captions, render with --despite captions WHY"
+  if (!shown.length) return [{ level: "error", kind: "uncaptioned", at: said[0].start, says: `no captions over the talking: ${said.length} words, ${(said[said.length - 1].end - said[0].start).toFixed(1)} s, and no caption track (captions one after another under ${Math.round(TRACK * 100)}% of what's said, or fewer than ${CARDS} of them). ${fix}` }]
+  const up = (w: Word) => shown.some((s) => w.end >= s.from - 0.6 && w.start <= s.to + 0.3)
+  const out: Finding[] = []
+  for (let i = 0; i < said.length; ) {
+    if (up(said[i])) { i++; continue }
+    let j = i
+    // a bare stretch: words with no caption up, none more than a second after the last
+    while (j + 1 < said.length && !up(said[j + 1]) && said[j + 1].start - said[j].end < 1) j++
+    const run = said.slice(i, j + 1)
+    const long = run[run.length - 1].end - run[0].start
+    const level = long >= BARE.error.s && run.length >= BARE.error.words ? "error" : long >= BARE.warn.s && run.length >= BARE.warn.words ? "warn" : null
+    if (level) out.push({ level, kind: "uncaptioned", at: run[0].start, says: `${long.toFixed(1)} s of talking from ${run[0].start.toFixed(1)} s has no caption ("${run.slice(0, 8).map((w) => w.text).join(" ")}${run.length > 8 ? " ..." : ""}"): ${fix}` })
+    i = j + 1
+  }
+  return out
+}
+
 export default check<FileFacts>(
-  { id: "captions", text: "every caption on screen says exactly what's heard there, no word added, changed or left out", over: "file", at: ["render", "publish", "done"], needs: ["words", "scene"] },
+  { id: "captions", text: "everything said is captioned, and every caption says exactly what's heard there, no word added, changed or left out", over: "file", at: ["render", "publish", "done"], needs: ["words", "scene"] },
   async (f) => {
     if (!f.made || f.kind !== "video") return
     const heard = await f.words()
@@ -209,6 +244,8 @@ export default check<FileFacts>(
     const frames: Frame[] = sc.scenes.map((s) => ({ h: s?.h ?? 1, lines: (s?.texts ?? []) as Read[] }))
     if (!frames.some((f) => f.lines.length) && sc.scenes.some((s) => s && s.texts === undefined)) return void found({ level: "note", says: "the scene reader here doesn't read text yet, so the captions weren't held to what's heard" })
     const shown = captionsOf(frames, sc.rate || 2, heard)
-    for (const x of compare(shown, heard)) found({ level: x.level, says: x.says, seconds: x.at })
+    const rate = sc.rate || 2
+    const textUp = (t: number) => (frames[Math.round(t * rate)]?.lines ?? []).some(([, , , , text, score]) => score >= LEAST && letters(text).length >= 4)
+    for (const x of [...uncaptioned(shown, heard, textUp), ...compare(shown, heard)].sort((a, b) => a.at - b.at)) found({ level: x.level, says: x.says, seconds: x.at })
   },
 )
