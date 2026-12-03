@@ -24,6 +24,8 @@ raea Transition      its child coming in over its part's first frames and going 
 raea Overlay         children only in a render asked for that overlay
 raea Region          a box at a named band, clear of the face perception found
 raea InputRegion     a box that keeps a press until it's let go (a panel's page of its own)
+raea HugText         text in a box hugging each line, its inside corners curved in, as TikTok draws text
+raea EmojiText       text with its emoji drawn in the colour emoji faces on any machine
 raea Clock           the tree at one frame of a composition (the frame's provider)
 raea Matchmove       footage with solved 3D standing in it (its own Canvas3D)
 raea Plate           footage behind the 3D, filling the camera's view
