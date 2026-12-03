@@ -204,7 +204,11 @@ export async function soundOf(f: FileFacts): Promise<{ findings: Finding[]; voic
     const kind = busOf(c)
     const file = f.take(c.src)
     if (!file) {
-      out.push({ level: "warn", kind: "manifest", at: c.from / fps, says: `${c.src} isn't on this machine: its clip at ${secs(c.from / fps)} isn't checked` })
+      // a voice clip, or one named only by a hash (a farm's cache: its kind can't be told), that can't be found here is
+      // an edit point no one checked: an error (12-03: every farm render's takes were "not on this machine" warnings, so
+      // words cut off at clips' ends passed)
+      const hashed = /(?:^|\/)[0-9a-f]{64}$/.test(c.src)
+      out.push(kind === "voice" || hashed ? { level: "error", kind: "manifest", at: c.from / fps, says: `${hashed ? "a take named only by its hash" : c.src} isn't on this machine, so its clip at ${secs(c.from / fps)} has edit points no one checked: render with the project's takes in the project (raea cloud's render names them), then check again` } : { level: "warn", kind: "manifest", at: c.from / fps, says: `${c.src} isn't on this machine: its clip at ${secs(c.from / fps)} isn't checked` })
       continue
     }
     const dur = (c.to - c.from) / fps

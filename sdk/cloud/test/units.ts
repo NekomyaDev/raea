@@ -12,6 +12,7 @@ import { plan, projectRoot } from "../server/offload.ts"
 import { shellEnv } from "../server/shell-os.ts"
 import { claudeStopHook, jobsOf, lastLine, markedEnd, sessionIn, transcriptOf, turnEndOf, watchEnd, watchTurnEnd } from "../server/turn-end.ts"
 import { landedQuery, linkIn, packCredential, unpackCredential } from "../server/google-token.ts"
+import { localSources } from "../server/media.ts"
 
 const L4 = `Devices:
 ========
@@ -200,4 +201,15 @@ console.log("units: ok")
   assert.deepEqual(heard, ["its Stop hook, and nothing of its own running"])
   rmSync(home, { recursive: true, force: true })
   console.log("ok turn-end")
+}
+
+{
+  // a farm render's manifest names its takes by the farm's cache: they're named as the project has them, so the sound
+  // check finds each one and checks its edit points (12-03: none of a farm render's were checked)
+  const oid = "4defd638ad139af6bbbf5d33345677855654b568447a5c98b06dc5b876482035"
+  const m = { sounds: { clips: [{ src: `/__modal/volumes/vo-F8fh/blobs/${oid}` }, { src: "/work/abc/media/music.mp3" }, { src: "f".repeat(64) }] } }
+  assert.equal(localSources(m, [{ path: "media/raw/a1_hl1.mov", oid }], "/work/project"), 1)
+  assert.deepEqual(m.sounds.clips.map((c) => c.src), ["/work/project/media/raw/a1_hl1.mov", "/work/abc/media/music.mp3", "f".repeat(64)])
+  assert.equal(localSources({}, [], "/x"), 0)
+  console.log("ok localSources")
 }

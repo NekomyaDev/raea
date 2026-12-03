@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { captionsOf, compare, fit, letters } from "../src/packs/captions.ts"
+import { captionsOf, compare, fit, letters, uncaptioned } from "../src/packs/captions.ts"
 import { voice } from "../src/packs/voice.ts"
 
 // what the reader saw, two frames a second: phrase captions in one row (y 120 of 960), as Elfster's cut 1 had them
@@ -69,4 +69,27 @@ test("the voice pack: dialogue on top of the mix, every line even", () => {
   const third = [...two, ...words.slice(0, 10).map((x) => ({ ...x, start: x.start + 23, end: x.end + 23 }))]
   const lv3 = [...lv, ...Array.from({ length: 600 }, (_, f) => (third.slice(40).some((y) => (2300 + f) / 100 >= y.start && (2300 + f) / 100 < y.end) ? -20 : -45))]
   expect(voice(lv3, third).some((x) => x.kind === "quiet" && x.level === "error")).toBe(true)
+})
+
+test("captions are a must: a cut that talks with only a text hook up fails, a bare stretch fails, captioned talking passes", () => {
+  // Elfster's 2 AM cut: a text hook over the open, no captions after it
+  const hook = Array.from({ length: 27 }, (_, i) => ({ h: 960, lines: i < 6 ? [[60, 110, 420, 26, "POV: it's 2 AM and you're still guessing gifts", 0.95] as [number, number, number, number, string, number]] : [] }))
+  const none = uncaptioned(captionsOf(hook, 2, said), said)
+  expect(none.map((x) => [x.kind, x.level])).toEqual([["uncaptioned", "error"]])
+  expect(none[0].says).toMatch(/^no captions over the talking/)
+  // a track with gaps: captioned to 7 s, then 5 s bare (an error); a 2 s gap earlier is about a second once the caption
+  // around it counts its own words' edges, under the warning
+  const track = shownLines.filter(([a]) => a < 7.1 && (a < 3.8 || a >= 5.9)).map(([from, to, text]) => ({ text, key: letters(text), from, to, y: 0.12 }))
+  const bare = uncaptioned(track, said)
+  expect(bare.map((x) => [x.level, Math.floor(x.at)])).toEqual([["error", 7]])
+  // every line captioned (and a hook beside them is fine): nothing
+  expect(uncaptioned(captionsOf(frames, 2, said), said)).toEqual([])
+  // a hook alone over the opening, captions after it (the brief's "never both" as one frame): nothing
+  const hookThenCaps = frames.map((f, i) => (i / 2 < 2.6 ? { h: 960, lines: [[60, 300, 420, 26, "POV: the gift you pretend to love", 0.95] as [number, number, number, number, string, number]] } : f))
+  const hookUp = (t: number) => t < 2.6
+  expect(uncaptioned(captionsOf(hookThenCaps, 2, said), said, hookUp)).toEqual([])
+  // text up all through doesn't stand in for captions after the opening
+  expect(uncaptioned(track, said, () => true).map((x) => x.level)).toEqual(["error"])
+  // a cut with hardly any talking needs none
+  expect(uncaptioned([], said.slice(0, 4))).toEqual([])
 })
