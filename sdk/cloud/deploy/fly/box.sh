@@ -169,7 +169,9 @@ except Exception: print(-1)')
   # run from inside the work folder, which the box's idle stop sees as work going on (server/idle.ts); the box woken
   # first, as fly ssh doesn't start a stopped Machine
   healthy "$NAME" > /dev/null || true
-  fly ssh console -a "$a" -q -C "sh -c 'cd /home/raea/work/.move && zstd -dqc home.tar.zst | tar -C /home/raea -xf - --checkpoint=50000 --checkpoint-action=echo=\"fly box: $NAME: %{}T unpacked\" && cd /home/raea && rm -rf work/.move && chown -R raea:raea /home/raea && du -sh /home/raea'"
+  # and the box held while it unpacks (~/.raea-hold, which its idle stop reads): its image may be older than idle.ts's
+  # real-path match
+  fly ssh console -a "$a" -q -C "sh -c '(while kill -0 \$\$ 2> /dev/null; do touch /home/raea/.raea-hold; sleep 60; done) & cd /home/raea/work/.move && zstd -dqc home.tar.zst | tar -C /home/raea -xf - --checkpoint=50000 --checkpoint-action=echo=\"fly box: $NAME: %{}T unpacked\" && cd /home/raea && rm -rf work/.move && chown -R raea:raea /home/raea && du -sh /home/raea'"
   # its own settings on its disk too, as a Sprite kept them
   fly ssh console -a "$a" -q -C "sh -c 'umask 077; cat > /home/raea/.raea-cloud.env && chown raea:raea /home/raea/.raea-cloud.env'" < "$f"
   # RAEA_BOX_REGISTER=0: copied, but raea cloud still sends work to the Sprite until deploy/fly/box.sh register NAME
