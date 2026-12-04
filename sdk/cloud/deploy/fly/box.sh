@@ -78,7 +78,8 @@ image)
     dirty=$([ -n "$(git -C "$HERE" status --porcelain -- .)" ] && echo true || echo false)
   fi
   has_app "$IMAGE_APP" || fly apps create "$IMAGE_APP" --org "$ORG" > /dev/null
-  label=v$version-${commit:0:10}$([ "$dirty" = true ] && echo "-dirty-$(date +%s)")
+  # (|| true: on a clean tree the test fails, and set -e ended the script there with nothing said)
+  label=v$version-${commit:0:10}$([ "$dirty" = true ] && echo "-dirty-$(date +%s)" || true)
   (cd "$src" && fly deploy --build-only --push -a "$IMAGE_APP" -c deploy/fly/image.toml --dockerfile deploy/fly/Dockerfile \
     --image-label "$label" --build-arg RAEA_VERSION="$version" --build-arg COMMIT="$commit" --build-arg DIRTY="$dirty" .) >&2
   echo "registry.fly.io/$IMAGE_APP:$label" | tee "$CONF/fly-image"
