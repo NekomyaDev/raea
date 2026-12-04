@@ -9,7 +9,7 @@
 // `holdMs`: raea cloud touches it while a project is unfinished (its awake alarm), as it held a Sprite's task before.
 //
 // Off unless RAEA_CLOUD_IDLE_STOP_MIN is set (the Fly image sets it), so a box elsewhere never stops itself.
-import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
 import type { Server } from "node:http"
 import path from "node:path"
 
@@ -35,13 +35,19 @@ export function workingIn(work: string, self = process.pid): number[] {
   } catch {
     return out
   }
-  const root = path.resolve(work) + "/"
+  // the folder by the name it's given and by its real one: /proc says where a process is with no symlink in the way, and
+  // a Fly box's work folder is /home/sprite/work, a link to /home/raea/work (12-03: a 64 GB unpack in it was taken for
+  // idle and the box stopped under it)
+  const roots = [path.resolve(work) + "/"]
+  try {
+    roots.push(realpathSync(work) + "/")
+  } catch {}
   for (const d of pids) {
     const pid = Number(d)
     if (mine.has(pid)) continue
     try {
       const cwd = readlinkSync(`/proc/${d}/cwd`) + "/"
-      if (cwd.startsWith(root)) out.push(pid)
+      if (roots.some((r) => cwd.startsWith(r))) out.push(pid)
     } catch {}
   }
   return out
