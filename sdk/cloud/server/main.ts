@@ -39,9 +39,13 @@
 import { claudeStopHook, jobsOf, markedEnd, sessionIn, watchEnd, watchTurnEnd } from "./turn-end.ts"
 import { execFile, spawn } from "node:child_process"
 import { timingSafeEqual } from "node:crypto"
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import path from "node:path"
+import { homedir } from "node:os"
+import { keepAlive } from "./alive.ts"
+import { files } from "./files.ts"
+import { stopWhenIdle } from "./idle.ts"
 import { WebSocketServer } from "ws"
 import { installed, spawnFor } from "./agents.ts"
 import { guard } from "./memguard.ts"
@@ -173,24 +177,6 @@ async function body(req: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(parts)
 }
 
-function files(req: IncomingMessage, res: ServerResponse, url: URL) {
-  const p = resolve(url.searchParams.get("path") ?? ".")
-  if (req.method === "PUT")
-    return body(req).then((b) => {
-      mkdirSync(path.dirname(p), { recursive: true })
-      writeFileSync(p, b)
-      json(res, { path: path.relative(WORK, p), bytes: b.length })
-    })
-  let st
-  try {
-    st = statSync(p)
-  } catch {
-    return json(res, { error: `${url.searchParams.get("path")} doesn't exist` }, 404)
-  }
-  if (st.isDirectory()) return json(res, readdirSync(p, { withFileTypes: true }).map((d) => ({ name: d.name, dir: d.isDirectory(), bytes: d.isFile() ? statSync(path.join(p, d.name)).size : undefined })))
-  res.writeHead(200, { "content-type": "application/octet-stream", "content-length": st.size }).end(readFileSync(p))
-}
-
 /** An NDJSON answer's headers sent at once, and an empty line ({}) every KEEPALIVE_MS until it ends: the box sits
  *  behind Cloudflare, which answers 524 when nothing comes back for 100 s, and `raea goal check --json` over seven
  *  cuts prints nothing until it's done (11-30, Dutch's stop at Client sign-off was sent back on it). Readers skip a
@@ -253,6 +239,8 @@ async function shell(req: IncomingMessage, res: ServerResponse) {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://raea-cloud")
+  // a request (other than a platform's health check) keeps an idle box up (idle.ts)
+  if (url.pathname !== "/healthz") idle?.touch()
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "text/plain" }).end("ok")
   // the critic an agent's shell asks (critic.ts): its own session's token, not the box's
   if (url.pathname === "/host/judge" && req.method === "POST") {
@@ -293,7 +281,7 @@ const server = createServer(async (req, res) => {
         running: running.size,
       })
     }
-    if (url.pathname === "/v1/files" && (req.method === "GET" || req.method === "PUT")) return await files(req, res, url)
+    if (url.pathname === "/v1/files" && (req.method === "GET" || req.method === "PUT")) return await files(req, res, url, { resolve, work: WORK, json })
     if (url.pathname === "/v1/run" && req.method === "POST") return await run(req, res)
     if (url.pathname === "/v1/shell" && req.method === "POST") return await shell(req, res)
     if (url.pathname === "/v1/jobs" && req.method === "POST") {
@@ -406,11 +394,7 @@ server.on("upgrade", (req, socket, head) => {
     }
     running.add(child)
     agentSockets.add(ws)
-    // a message every 20 s, so the socket is never idle: between raea cloud and the box it's closed after about two
-    // minutes without traffic, and an agent waiting on a long render sends nothing (11-25: five of StreetTalk's seven
-    // "socket closed" ends came 114-125 s into a silence). raea cloud skips notifications it doesn't know; the agent
-    // never sees it
-    const beat = setInterval(() => ws.readyState === ws.OPEN && ws.send('{"jsonrpc":"2.0","method":"_raea/keepalive"}'), 20_000)
+    const beat = keepAlive(ws, agent.id)
     // an agent that has said nothing and been sent nothing for IDLE_AGENT_MS is ended: raea cloud ends a turn whose
     // agent is quiet 30 min (acp-run.ts QUIET_TOOL_MS), and a socket whose caller went away without closing it (an API
     // restart; the Sprite's proxy kept the box's half open) otherwise kept its agent forever (11-30: two Gemini agents
@@ -489,6 +473,16 @@ if (existsSync("/proc/meminfo") && process.env.RAEA_CLOUD_MEMGUARD !== "0")
     process.stderr.write(line + "\n")
     for (const ws of agentSockets) if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ jsonrpc: "2.0", method: "_raea/stderr", params: { text: line + "\n" } }))
   })
+// a box on a Fly Machine stops itself when nothing is going on, and Fly's proxy starts it at the next request (idle.ts)
+const idleMin = Number(process.env.RAEA_CLOUD_IDLE_STOP_MIN ?? 0)
+const idle =
+  idleMin > 0
+    ? stopWhenIdle({ server, work: WORK, home: homedir(), busy: () => running.size > 0 || agentSockets.size > 0, quietMs: idleMin * 60_000 })
+    : null
+// a request may take as long as its body takes to come: Node's 5 minutes cut a home folder's upload off at 408
+// (12-03, a Sprite's home moved to a Fly box). A client still has 60 s to send its headers.
+server.requestTimeout = 0
+server.headersTimeout = 60_000
 server.listen(PORT, async () => {
   await versionKnown
   const d = device(childEnv())
