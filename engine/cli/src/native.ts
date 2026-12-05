@@ -10,8 +10,9 @@ import { basename, delimiter, dirname, extname } from "node:path";
 import { brandKit, pixelsOf } from "./brand";
 import { readSite, stylesOf } from "./scrape";
 import { wordsOf } from "./heard";
-import { evenLevels, markJumps, speechOf, toSound, type PaceOptions } from "./pace";
+import { evenLevels, unsqueezed, linesIn, markJumps, speechOf, toSound, type PaceOptions } from "./pace";
 import { timing } from "./cutplan";
+import { faceKept } from "./faces";
 import { harness, library, show, task } from "./app";
 import { fromCwd } from "./show";
 import { clothesHost } from "./wardrobe";
@@ -90,9 +91,11 @@ function words(take: string, hear = false): Word[] {
     if (!hear) return [];
     hearTake(take, file);
   }
-  return (JSON.parse(readFileSync(file, "utf8")) as { text: string; start_ms: number; end_ms: number }[])
-    .filter((w) => w.text?.trim())
-    .map((w) => ({ text: w.text.trim(), from: w.start_ms / 1000, to: w.end_ms / 1000 }));
+  return unsqueezed(
+    (JSON.parse(readFileSync(file, "utf8")) as { text: string; start_ms: number; end_ms: number }[])
+      .filter((w) => w.text?.trim())
+      .map((w) => ({ text: w.text.trim(), from: w.start_ms / 1000, to: w.end_ms / 1000 })),
+  );
 }
 
 /** A tool a clean Mac lacks, found or installed once by raea's tools/ensure.sh (docs/app.feature AP6), which sits in
@@ -275,8 +278,10 @@ function perception(edit: { width: number; height: number; fps: number }, clips:
     if (!seen.has(key)) {
       let face: Box | undefined;
       try {
-        const f = faceAt(c.file, mid);
-        const { sw, sh } = probeOf(c.file);
+        // faces.json's when it holds the take, else a still of it read here
+        const kept = faceKept(c.file, mid);
+        const f = kept ? kept.face : faceAt(c.file, mid);
+        const { sw, sh } = kept ?? probeOf(c.file);
         if (f && sw && sh) {
           const s = Math.max(edit.width / sw, edit.height / sh);
           const [ox, oy] = [(edit.width - sw * s) / 2, (edit.height - sh * s) / 2];
