@@ -79,19 +79,15 @@ A video edit as a React + TypeScript project, rendered by raea.
 - edit.tsx: the composition. Change anything: layout, timing, which component plays when.
 - cuts.ts: the clips (\`raea cut\` writes it, with cuts.json and words.json beside it; re-run it rather than editing
   by hand, or captions and checks lose their timing). components/: components you added (\`raea make component add\`), yours to change.
-- brand/brand.css: the brand's tokens (\`raea brand DOMAIN\` reads them from the brand's site). edit.tsx loads them with the project's
-  Tailwind: \`<style>{css}</style>\`, css from "./styles.gen" (raea render writes it). The brand's colours and
-  faces are the palette, as classes: colour text-brand-accent, bg-brand-accent, bg-brand-surface (bg-brand-bg),
-  text-brand-on-surface, text-brand-on-accent, text-brand-ink, brand-1/2/3; face font-brand, font-brand-body (where
-  the brand's face is missing, install a free face close to it, never a system fallback); the --brand-* variables
-  where a class can't reach. Never a colour from outside the brand. The design is yours: size, weight, shape, layout
-  and motion are chosen for this piece, against how the brand's own best work looks, not from a default. The sizes
-  text-display, text-title, text-caption, text-body, text-label (scaled for a 1080-wide frame) and rounded-brand are
-  a start, not a limit.
-- \`raea render edit.tsx -o final.mp4 --manifest render.json\`, then \`raea check final.mp4 --manifest render.json
-  --words words.json --perception perception.json\` says what's wrong; \`raea render edit.tsx --at 105 -o stills/\`
-  gives frame 105 to look at. \`raea guide\` has the craft (\`raea guide motion\` for writing the TSX);
-  \`raea help\` lists the rest.
+- brand/brand.css: the brand's tokens (\`raea brand DOMAIN\` reads them from its site), loaded with the project's
+  Tailwind: \`<style>{css}</style>\`, css from "./styles.gen". Its colours and faces are the palette, as classes
+  (text-brand-accent, bg-brand-surface, text-brand-on-accent, text-brand-ink, brand-1/2/3, font-brand,
+  font-brand-body) or --brand-* variables; never a colour from outside it. Size, weight, layout and motion are yours,
+  chosen against the brand's own best work.
+- \`raea render edit.tsx -o final.mp4 --manifest render.json\` renders, then checks the export once as it ends
+  (\`raea check\`: real faults only, each ERROR with its fix, kept as final.check.json; nothing runs it again). Fix the
+  ERRORs; a warning is a note for the person. \`raea render edit.tsx --at 105 -o review/stills/\` gives frame 105 to
+  look at. \`raea guide\` has the craft (\`raea guide motion\` for writing the TSX); \`raea help\` lists the rest.
 
 ## raea (everything there is; import from "raea")
 
@@ -99,19 +95,18 @@ Time: useCurrentFrame() (frames, from 0 inside the nearest Sequence), useVideoCo
 durationInFrames}, interpolate(frame, [in...], [out...], {extrapolateLeft, extrapolateRight: "clamp", easing}),
 spring({frame, fps, config}), Easing.bezier(a, b, c, d) / Easing.inOut(...).
 Layout: <AbsoluteFill>, <Sequence from durationInFrames>, <Series><Series.Sequence durationInFrames>, <Loop>, <Freeze>.
-Media: <Video src startFrom endAt volume playbackRate muted framing="face" punchIn style> (framing="face" keeps the
-eyes 38% down as the speaker moves; an objectPosition or transform turns it off), <Audio src startFrom endAt volume={n | (f) => n} gainDb fadeIn fadeOut>,
+Media: <Video src startFrom endAt volume playbackRate muted punchIn style>; a take cropped to another shape goes
+through components/Framed.tsx when the project has it (<Framed src startFrom endAt at? punchIn?>: the crop on the
+person's face, from footage/faces.json; at picks a face), else an objectPosition you
+measured on the take, never a guess. <Audio src startFrom endAt volume={n | (f) => n} gainDb fadeIn fadeOut>,
 <Img src>. Media files import as modules: import take from
-"./media/x.mov". Sound: decide what each scene is heard as first (silence, its own sound, score, effects); music,
-where there is some, in Tone.js (import * as Tone from "raea/tone"), composed for the cut (a motif, chords that move,
-a part with rhythm, ending on a cut; never a pad or drone by default): instruments in a Tone.Sampler playing Parts and
-Sequences, the notes from a sample library (\`raea make sounds\`, \`raea guide sources\`) or, for a timbre no library has,
-Tone.tokensynth("a bowed saw, close", ["C3", "C4", "C5"]); sao("prompt", {seconds}) for an effect, as an <Audio src>; narration
-is <Speech text start> from raea/speech (Pocket TTS). All of it local. <Mix lufs ceiling> masters the sound.
+"./media/x.mov". Sound: decide what each scene is heard as first (silence, its own sound, effects, music), and make
+it as \`raea guide sound\` says; narration is <Speech text start> from raea/speech. <Mix lufs ceiling> masters the sound.
 Words: useWords() -> [{text, from, to}] (frames, the cuts' words), word("phrase") -> the frame it's said,
 findPhrase(words, "phrase", {occurrence, edge: "start" | "end"}).
-Placement: <Region name="top" | "bottom" | "center" | "auto" | "full"> keeps a part in a band clear of the face and
-the platforms' buttons; useRegion() gives its box.
+Placement: <Captions said?> (said: each cut's own words) captions in the brand's style; titles go in <Region
+name="top" | "bottom" | "center" | "auto" | "full">. Both keep clear of faces and the app's buttons: never type a
+text's top or left.
 Composition: registerRoot(() => <Composition id component width height fps durationInFrames />).
 Not there: React hooks come from "react" (useMemo, useState), not from raea.
 `;

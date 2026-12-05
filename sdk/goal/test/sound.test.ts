@@ -38,7 +38,14 @@ test("the sound pack's measures", async () => {
   const onSound = editPoints(clip(1.01, 1.0), fps, words, take)
   assert.equal(onSound[0]?.kind, "edit-on-sound", JSON.stringify(onSound))
   assert.match(onSound[0].says, /first sound/)
+  assert.equal(onSound[0].level, "error")
   ok("an in point on a word's first sound is an error")
+
+  // a loud sound 3 s from any word (a laugh, a door): a cut on it is no word cut, a warning for the ear (12-05, run 12)
+  const noisy: number[] = db.map((x, i) => (i >= 340 && i < 360 ? -22 : x))
+  const away = editPoints(clip(3.45, 0.4), fps, [{ text: "very", start: 0.1, end: 0.3 }], { start: 0, db: noisy })
+  assert.ok(away.length >= 1 && away.every((x) => x.level === "warn"), JSON.stringify(away))
+  ok("a cut on a sound far from any word is a warning, not a word cut")
 
   // "loud" and "next" run together with no pause: a cut on their boundary is tight (a warning), not a cut word
   const run = [{ text: "say", start: 1.0, end: 1.4 }, { text: "so", start: 1.42, end: 1.7 }, { text: "then", start: 1.72, end: 2.0 }]
@@ -96,4 +103,14 @@ test("a voice clip, or a take named only by a farm cache's hash, that isn't here
   // in time order: the music bed (0 s) only warns; the hashed take (0 s) and the missing voice take (1 s) fail
   assert.deepEqual(findings.map((x) => [x.level, x.at]), [["error", 0], ["warn", 0], ["error", 1]])
   assert.match(findings[0].says, /^a take named only by its hash isn't on this machine/)
+})
+
+test("a word timed longer than a word runs is no word to cut in two (12-04, Elfster run 5: \"secret\" over 23.7 s)", () => {
+  const words = [{ text: "secret", start: 1.0, end: 24.7 }]
+  const db: number[] = []
+  for (let t = 0; t < 30; t += 0.01) db.push(-50)
+  const take: Levels = { start: 0, db }
+  const clip: Clip = { key: "n1", from: 150, to: 300, src: "/w/work/media/raw/take.mov", at: 5, gainDb: 0, bus: "voice" }
+  // a cut 4 s into the stretch, on quiet: nothing to say about a word
+  assert.equal(editPoints(clip, 30, words, take).filter((f) => f.kind === "edit-in-word").length, 0)
 })

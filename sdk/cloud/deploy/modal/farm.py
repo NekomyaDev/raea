@@ -148,8 +148,20 @@ image = (
     # a test farm's own raea (deploy/modal/build.py: an engine change built into the volume, timed here before a release
     # carries it): RAEA_FARM_BUILD=NAME at the deploy. The live farm has none, and runs the release above
     .env({"RAEA_FARM_BUILD": os.environ.get("RAEA_FARM_BUILD", "")})
-    .add_local_python_source("farm_plan", "farm_media", "prices", "farm_scene", "farm_keys", "farm_proxy")
 )
+# raea's SDK files the box image overlays on the release (image/sdk-overlay, deploy/fly/Dockerfile), here too: the farm
+# bundles each composition it's sent with its own SDK, so the box's zone-aware <Region> never reached a render (12-05,
+# run 17: titles through <Title> still landed at y=154, inside the app's top 220 px). Only while the release lacks them
+OVERLAY = os.path.join(CLOUD, "image", "sdk-overlay")
+if os.path.isdir(os.path.join(OVERLAY, "video")):
+    image = image.add_local_dir(OVERLAY, "/opt/sdk-overlay", copy=True).run_commands(
+        "set -e; S=/opt/raea/share/raea/sdk; O=/opt/sdk-overlay; if [ ! -f $S/video/src/zones.ts ]; then "
+        "cp $O/video/src/captions.tsx $O/video/src/index.ts $O/video/src/region.tsx $O/video/src/zones.ts "
+        "$O/video/src/registry.tsx $S/video/src/ && cp $O/video/package.json $S/video/package.json && "
+        "cp $O/raea/src/index.tsx $S/raea/src/index.tsx && echo 'overlay: zones'; fi"
+    )
+# last: files added without copy (these) can't be followed by a build step
+image = image.add_local_python_source("farm_plan", "farm_media", "prices", "farm_scene", "farm_keys", "farm_proxy")
 
 app = modal.App(os.environ.get("RAEA_FARM_APP", "raea-farm"), image=image)
 vol = modal.Volume.from_name("raea-farm", create_if_missing=True, version=2)
@@ -173,7 +185,11 @@ CPU_ENV = {"VK_DRIVER_FILES": "/usr/share/vulkan/icd.d/lvp_icd.json", "__EGL_VEN
 
 # NVIDIA's shader cache and Cycles' kernels on the farm's volume, so a GPU's start reuses what an earlier one compiled
 CACHES = {"__GL_SHADER_DISK_CACHE": "1", "__GL_SHADER_DISK_CACHE_PATH": f"{ROOT}/cache/nvidia", "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP": "1",
-          "__GL_SHADER_DISK_CACHE_SIZE": str(4 << 30), "XDG_CACHE_HOME": f"{ROOT}/cache/xdg"}
+          "__GL_SHADER_DISK_CACHE_SIZE": str(4 << 30), "XDG_CACHE_HOME": f"{ROOT}/cache/xdg",
+          # but a composition's bundle on this container's own disk (12-05, Dutch run 6: a job's 32 parts each missed the
+          # shared cache at once, wrote the same file and committed it, and parts that read it mid-commit got zeros:
+          # "bundle.js: String contained internal null bytes", up to 23 of a cut's 32 parts sent back to the 10 GPUs)
+          "RAEA_BUNDLE_CACHE": "/tmp/raea-bundles"}
 
 
 # the scene reader's models, loaded once a container (/v1/scene)
@@ -197,7 +213,7 @@ def life():
 
 def run(cmd, cwd=None, env=None, timeout=6 * 3600):
     t = time.time()
-    for d in (CACHES["__GL_SHADER_DISK_CACHE_PATH"], CACHES["XDG_CACHE_HOME"]):
+    for d in (CACHES["__GL_SHADER_DISK_CACHE_PATH"], CACHES["XDG_CACHE_HOME"], CACHES["RAEA_BUNDLE_CACHE"]):
         os.makedirs(d, exist_ok=True)
     build = os.environ.get("RAEA_FARM_BUILD")
     if build and cmd[0] == "raea":
@@ -338,12 +354,43 @@ def raea_proxy(src: str, dest: str, w: int, h: int, matrix: str) -> dict:
     return {"code": code, "out": out[-1000:], "s": s}
 
 
+def stills_run(args, frames, first, work, env, seg, man):
+    """A video run drawn as stills and encoded: the run's frames from `first` (its warm-up ones dropped) at the piece's
+    rate (its manifest's, else 30)"""
+    import farm_plan
+
+    tmp = f"/tmp/{uuid.uuid4().hex}"
+    code, out, s = run(["raea", *args, "--at", ",".join(map(str, frames)), "-o", tmp, "--manifest", man], cwd=work, env=env)
+    made = sorted(n for n in os.listdir(tmp) if re.fullmatch(r"frame-\d+\.png", n)) if os.path.isdir(tmp) else []
+    if code or len(made) != len(frames):
+        return code or 1, out + f"\n{len(made)} of {len(frames)} stills drawn", s
+    kept = f"{tmp}/kept"
+    os.makedirs(kept)
+    n = 0
+    for i, name in enumerate(made):
+        if frames[i] >= first:
+            os.replace(os.path.join(tmp, name), f"{kept}/frame-{n:05d}.png")
+            n += 1
+    try:
+        fps = float(json.load(open(man)).get("fps") or 30)
+    except Exception:
+        fps = 30.0
+    c, o, _ = farm_plan.encode(kept, seg, fps, None, run, start=0, frames=n)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return c, out + o, s
+
+
 def raea_frames(id, args, frames=None, first=0, probe=False, video=False, env=None):
     vol.reload()
     work = f"{JOBS}/{id}/work"
     if probe:
         code, out, s = run(["raea", *args, "--frame", "0", "-o", "/tmp/probe.png", "--manifest", "/tmp/probe.json"], cwd=work, env=env)
         m = json.load(open("/tmp/probe.json")) if os.path.exists("/tmp/probe.json") else {}
+        # what frame 0 brought up to date in the work folder (styles.gen.ts, written by raea when it's older than the
+        # code), for the parts after it: uncommitted, every part's container rewrote it on the volume at once, truncating
+        # it under the others, and 14 of a Dutch cut's parts refused with "couldn't bundle edit.tsx: Unterminated
+        # string" (12-05, run 19: the cut was lost)
+        vol.commit()
         return {"code": code, "out": out[-3000:], "s": s, "length": m.get("length"), "fps": m.get("fps"), "w": m.get("width"), "h": m.get("height"), "kind": kind(), "manifest": m, **life()}
     if frames is None:
         code, out, s = run(["raea", *args], cwd=work)
@@ -358,6 +405,11 @@ def raea_frames(id, args, frames=None, first=0, probe=False, video=False, env=No
         # (farm_plan.joined), so a cut's whole edit comes back, not frame 0's alone (11-29, Dutch)
         man = f"/tmp/run-{first:05d}.json"
         code, out, s = run(["raea", *args, "--at", ",".join(map(str, frames)), "-o", seg, "--manifest", man], cwd=work, env={**(env or {}), "RAEA_TIMES": "1"})
+        # a piece whose --at draws only stills (a game's, 12-05: "/tmp/run-00024.mp4: The file extension .mp4 was not
+        # recognized as an image format" on every run, and a playable's capture never came back): its frames as stills,
+        # encoded here into the run's H.264 part, as a Blender run's are
+        if code and "not recognized as an image format" in out:
+            code, out, s = stills_run(args, frames, first, work, env, seg, man)
         if os.path.exists(seg):
             shutil.move(seg, f"{dest}/run-{first:05d}.mp4")
         vol.commit()
@@ -574,15 +626,22 @@ def api():
     # (POST jobs: 500) whenever two agents rendered together. So requests that touch the volume share it, and a
     # reload waits until none of them is in it.
     class Gate:
+        # 12-04 (one-check proof, 12 cuts in flight): blob uploads and other requests kept the volume in use without a
+        # break, a reload waited for none of them to be in it, and GET out sat behind it past Modal's 150 s web limit:
+        # 408, and Elfster's finished cut was lost. So a waiting reload holds new users back (it goes next), a reload
+        # that starts after a request asked for one serves that request too, and a wait has a limit (a 503, asked again)
         def __init__(self):
             self.users = 0
             self.reloading = False
+            self.waiting = 0
+            self.begun = 0  # reloads started
+            self.fresh = 0  # the latest reload that worked, by its start
             self.cond = asyncio.Condition()
 
         @contextlib.asynccontextmanager
         async def use(self):
             async with self.cond:
-                await self.cond.wait_for(lambda: not self.reloading)
+                await self.cond.wait_for(lambda: not self.reloading and not self.waiting)
                 self.users += 1
             try:
                 yield
@@ -591,17 +650,36 @@ def api():
                     self.users -= 1
                     self.cond.notify_all()
 
-        async def reload(self, wait: bool = True) -> bool:
-            """the volume as other containers committed it; with wait=False skipped (False) while the volume is in use"""
+        async def reload(self, wait: bool = True, within: "float | None" = None) -> bool:
+            """the volume as other containers committed it; with wait=False skipped (False) while the volume is in use,
+            and False when `within` seconds pass first"""
             async with self.cond:
-                if not wait and (self.users or self.reloading):
+                if not wait and (self.users or self.reloading or self.waiting):
                     return False
-                await self.cond.wait_for(lambda: not self.users and not self.reloading)
+                want = self.begun + 1
+                self.waiting += 1
+                try:
+                    ready = lambda: self.fresh >= want or (not self.users and not self.reloading)
+                    if within is None:
+                        await self.cond.wait_for(ready)
+                    else:
+                        await asyncio.wait_for(self.cond.wait_for(ready), within)
+                except asyncio.TimeoutError:
+                    return False
+                finally:
+                    self.waiting -= 1
+                    self.cond.notify_all()
+                if self.fresh >= want:
+                    return True
                 self.reloading = True
+                self.begun += 1
+                mine = self.begun
+            ok = False
             try:
                 for pause in (0.5, 1, 2, 4, 0):
                     try:
                         await vol.reload.aio()
+                        ok = True
                         return True
                     except Exception as e:  # modal.exception.ConflictError: a file open elsewhere in this container
                         if not pause:
@@ -612,13 +690,17 @@ def api():
             finally:
                 async with self.cond:
                     self.reloading = False
+                    if ok:
+                        self.fresh = mine
                     self.cond.notify_all()
 
     gate = Gate()
+    # under Modal's 150 s web request limit, past which the request is lost (408) and a box can't ask again
+    RELOAD_WAIT_S = 100
 
     async def reloaded():
         """the coordinator's commits seen here, or a 503 the box tries again on (the job is still all here)"""
-        if not await gate.reload():
+        if not await gate.reload(within=RELOAD_WAIT_S):
             raise HTTPException(503, "the farm's volume is busy: try again")
 
     def check(req: Request):

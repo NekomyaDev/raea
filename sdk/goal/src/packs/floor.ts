@@ -19,8 +19,11 @@ function measure(args: string[], cwd: string): Measured[] {
   const dir = mkdtempSync(path.join(os.tmpdir(), "raea-floor-"))
   try {
     const out = path.join(dir, "check.json")
-    const r = spawnSync(RAEA, ["check", ...args, "-o", out], { cwd, encoding: "utf8", env: { ...process.env, RAEA_RECORD: "off" }, maxBuffer: 1 << 24 })
-    if (!existsSync(out)) throw new Error(`raea check ${args[0]} wrote no report: ${String(r.stderr || r.stdout).trim().slice(-200)}`)
+    const run = (verb: string) => spawnSync(RAEA, [verb, ...args, "-o", out], { cwd, encoding: "utf8", env: { ...process.env, RAEA_RECORD: "off" }, maxBuffer: 1 << 24 })
+    // `raea floor` since 12-04; a raea from before it measures as `raea check VIDEO`
+    let r = run("floor")
+    if (!existsSync(out)) r = run("check")
+    if (!existsSync(out)) throw new Error(`raea floor ${args[0]} wrote no report: ${String(r.stderr || r.stdout).trim().slice(-200)}`)
     return (JSON.parse(readFileSync(out, "utf8")).findings ?? []) as Measured[]
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -53,10 +56,36 @@ export function floorOf(abs: string, manifest: string | undefined, cwd: string, 
 
 const say = (x: Measured) => found({ level: x.level, says: x.says, fix: x.fix ?? undefined, frames: x.frames ?? undefined })
 
+/** what the floor reports that isn't a fault in the delivery (12-04, round 26: 48 of Elfster's 85 floor lines were
+ *  "3 words need 1.0 s to read" on captions, which follow speech at its own pace, and 4 a brand kit's provenance): a
+ *  text's reading time is a brief's to ask for (the reading pack), where its kit came from is the brand step's */
+export const NOT_A_FAULT = [/ words? need [0-9.]+ s to read/, /wasn't read from the brand/, /blocky patches in dark areas.*: the picture's own/]
+/** blocky darks the floor couldn't trace to the encode (12-04, Body Shop: an ERROR on a 17 Mbps cut whose frame shows no
+ *  blocks at full size; the footage's own compression, a phone's): an error only when it measured that the encode added
+ *  them, a warning otherwise */
+const UNTOLD = /blocky patches in dark areas.*(or the footage holds them|couldn't be told)/
+/** the app's right-hand buttons start this far down (sdk/video/src/zones.ts RAIL, apps/check/text RAIL) */
+const RAIL = 0.45
+const RIGHT = /in the app's UI zone at the right \(keep [0-9]+ px clear\): its (?:box|letters) -?[0-9]+,(-?[0-9]+) [0-9]+x([0-9]+) in [0-9]+x([0-9]+)/
+/** a raea from before the rail (12-05) held the right zone the whole height: text in it above the buttons isn't a fault
+ *  (Body Shop's centred end card at 35% down was an error). Where more texts like it were found it's a warning, since
+ *  one of those may reach the buttons */
+function aboveRail(x: Measured): Measured | null {
+  const m = RIGHT.exec(x.says)
+  if (!m || +m[1] + +m[2] > RAIL * +m[3]) return x
+  return / more like it/.test(x.says) ? { ...x, level: x.level === "error" ? "warn" : x.level } : null
+}
+export const faultsOf = (xs: Measured[]) =>
+  xs
+    .filter((x) => !NOT_A_FAULT.some((r) => r.test(x.says)))
+    .map((x) => (x.level === "error" && UNTOLD.test(x.says) ? { ...x, level: "warn" as const } : x))
+    .map(aboveRail)
+    .filter((x): x is Measured => !!x)
+
 export const floorPack = check<FileFacts>({ id: "floor", text: "no clipped text, low contrast, freeze, flash or loudness out of range", over: "file", at: ["render", "publish", "done"] }, async (f) => {
   if (!f.made || f.kind !== "video" || bookkeeping(f.path)) return
   const m = [`${stem(f.abs)}.render.json`, `${stem(f.abs)}.manifest.json`].find(existsSync)
-  for (const x of floorOf(f.abs, m, f.root)) say(x)
+  for (const x of faultsOf(floorOf(f.abs, m, f.root))) say(x)
 })
 
 export const stillsPack = check<FileFacts>({ id: "stills", text: "a composition's stills: no clipped or cramped text, nothing out of the safe areas", over: "file", at: ["edit"], needs: "render" }, async (f) => {

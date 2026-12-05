@@ -29,6 +29,8 @@ const GAP_LEAST = 8
 const FLOOR_Q = 0.1
 /** how far either side of a cut point a gap is looked for (s) */
 const NEAR = 0.4
+/** sound this close to a word (s) at a cut is the word's, cut; further off it's another sound */
+const WORD_NEAR = 0.6
 /** lines this far apart (dB) are an error, a warning */
 const LEVEL_ERROR = 6
 const LEVEL_WARN = 4
@@ -102,6 +104,9 @@ export function nearestGap(l: Levels, t: number, ref: number, words: Word[], ins
   return null
 }
 
+/** the longest a spoken word runs (s): a drawn-out "sooo" is under it */
+export const WORD_MAX = 2.5
+
 /** how close (s) a cut is to a boundary between two words that run together to count as on it (word timings are good
  *  to about 30 ms) */
 const SEAM = 0.03
@@ -134,7 +139,9 @@ export function editPoints(c: Clip, fps: number, words: Word[], l: Levels): Find
         out.push({ level: "warn", kind: "edit-on-sound", at: cutAt, says: `${where} is between “${seam.before}” and “${seam.after}” with no pause: a tight cut. Look at it on the waveform, or move it to a pause if one is near` })
       continue
     }
-    const word = words.find((w) => w.start + 0.02 < t && w.end - 0.02 > t)
+    // a "word" longer than WORD_MAX is a transcriber's timing gone wrong, not a word (12-04, Elfster run 5: "secret"
+    // timed 143.28-166.96 s, and a cut 15 s into it was called a word cut in two): the sound there is read instead
+    const word = words.find((w) => w.start + 0.02 < t && w.end - 0.02 > t && w.end - w.start <= WORD_MAX)
     const gap = nearestGap(l, t, ref, words, inside, inside === 1 ? tout - 0.1 : tin + 0.1)
     const ms = (x: number) => `${x >= t ? "+" : ""}${Math.round((x - t) * 1000)} ms`
     const bound = gap === null ? seams(words).filter((x) => Math.abs(x.at - t) <= NEAR && (inside === 1 ? x.at < tout - 0.1 : x.at > tin + 0.1)).sort((p, q) => Math.abs(p.at - t) - Math.abs(q.at - t))[0] : undefined
@@ -152,7 +159,10 @@ export function editPoints(c: Clip, fps: number, words: Word[], l: Levels): Find
     const here = edge === "in" ? peak(l, t, t + 0.01) : peak(l, t - 0.01, t)
     if (here >= Math.max(ref - ON_SOUND, pct(l.db, FLOOR_Q) + GAP_FLOOR + 2)) {
       const near = words.reduce<Word | null>((b, w) => (Math.min(Math.abs(w.start - t), Math.abs(w.end - t)) < (b ? Math.min(Math.abs(b.start - t), Math.abs(b.end - t)) : 9) ? w : b), null)
-      out.push({ level: "error", kind: "edit-on-sound", at: cutAt, says: `${where} lands on sound ${Math.max(0, ref - here).toFixed(0)} dB under the speech${near ? `, ${Math.round(Math.min(Math.abs(near.start - t), Math.abs(near.end - t)) * 1000)} ms from “${near.text}”` : ""}: the word's ${edge === "in" ? "first sound" : "tail"} is cut. ${move[0].toUpperCase()}${move.slice(1)}` })
+      // sound with no word near it isn't a word cut (12-05, run 12: a cut "5397 ms from" the nearest word was an
+      // error): a laugh, a noise, or speech the transcript missed, for the ear: a warning
+      const off = near ? Math.min(Math.abs(near.start - t), Math.abs(near.end - t)) : Infinity
+      out.push({ level: off <= WORD_NEAR ? "error" : "warn", kind: "edit-on-sound", at: cutAt, says: `${where} lands on sound ${Math.max(0, ref - here).toFixed(0)} dB under the speech${near ? `, ${Math.round(Math.min(Math.abs(near.start - t), Math.abs(near.end - t)) * 1000)} ms from “${near.text}”` : ""}: the word's ${edge === "in" ? "first sound" : "tail"} is cut. ${move[0].toUpperCase()}${move.slice(1)}` })
     }
   }
   return out
@@ -217,7 +227,10 @@ export async function soundOf(f: FileFacts): Promise<{ findings: Finding[]; voic
       const words = await f.takeWords(file)
       const l = f.levels(c.at - NEAR - 0.1, c.at + dur + NEAR + 0.1, file)
       out.push(...editPoints(c, fps, words, l))
-      heard.push({ clip: c, kind, level: speechLevel(l, c.at, c.at + dur, words) + (c.gainDb ?? 0) })
+      // a line is a clip a word is said in: one with none, or only a transcriber's broken timing (a "word" 90 s long,
+      // 12-05 run 12), is a pause or a reaction, never "a line 51 dB under the others"
+      const said = words.filter((w) => w.end - w.start <= WORD_MAX && w.end > c.at && w.start < c.at + dur)
+      if (said.length) heard.push({ clip: c, kind, level: speechLevel(l, c.at, c.at + dur, said) + (c.gainDb ?? 0) })
     } else {
       const l = f.levels(c.at, c.at + Math.min(dur, kind === "sfx" ? 2 : 20), file)
       const level = kind === "sfx" ? pct(l.db, 0.98) : pct(l.db.filter((x) => x > -70), 0.5)
