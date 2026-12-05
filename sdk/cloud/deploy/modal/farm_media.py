@@ -11,6 +11,7 @@
 #   outputs(work, changed)   the job's media among what it made or changed: [{"path", "oid", "size"}]
 #   upload(work, objects)    PUTs each to its signed URL: [{"path", "oid", "href", "header"}]
 
+import uuid
 import hashlib
 import json
 import os
@@ -43,9 +44,21 @@ def inside(work, rel):
     return p == os.path.realpath(work) or p.startswith(os.path.realpath(work) + os.sep)
 
 
-def get(href, header, dest):
+# the most an original of unknown size may be: a link that answers with more is refused before it fills the volume
+UNKNOWN_MAX = 40 << 30
+
+
+def get(href, header, dest, limit=None):
     req = urllib.request.Request(href, headers={**AGENT, **(header or {})})
     with urllib.request.urlopen(req, timeout=600) as r, open(dest, "wb") as f:
+        if limit:
+            n = 0
+            while chunk := r.read(8 << 20):
+                n += len(chunk)
+                if n > limit:
+                    raise ValueError(f"media: {href.split('?')[0]} is over {limit >> 30} GB, more than an original of unknown size may be")
+                f.write(chunk)
+            return
         shutil.copyfileobj(r, f, CHUNK)
 
 
@@ -80,24 +93,32 @@ def fetch(work, cache, log=print, download=get, check=probe):
         if len(oid) != 64 or any(c not in "0123456789abcdef" for c in oid) or not inside(work, path):
             raise ValueError(f"media: {path!r} ({oid}) isn't a path in the job or an object id")
         blob = os.path.join(cache, oid)
+        # size 0: a library original whose size raea cloud doesn't know (it comes with its link); its hash alone says
+        # it's the one. What the box sent (no link) is held only at its own size
+        held = os.path.exists(blob) and (os.path.getsize(blob) == size or (size <= 0 and bool(o.get("href"))))
         if not o.get("href"):
             # sent by the box over the farm's own token (PUT /v1/blobs), checked against its hash as it came
-            if not (os.path.exists(blob) and os.path.getsize(blob) == size):
+            if not held:
                 raise ValueError(f"media: {path} ({oid[:12]}…) was never sent to the farm")
             cached += size
-        elif os.path.exists(blob) and os.path.getsize(blob) == size:
+        elif held:
             # a hash alone doesn't open the cache: the job's URL, signed for its account, has to answer
             check(o["href"], o.get("header"))
-            cached += size
+            cached += os.path.getsize(blob)
         else:
-            tmp = f"{blob}.part-{os.getpid()}"
-            download(o["href"], o.get("header"), tmp)
+            tmp = f"{blob}.part-{uuid.uuid4().hex}"
+            try:
+                download(o["href"], o.get("header"), tmp, *([UNKNOWN_MAX] if size <= 0 else []))
+            except Exception:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                raise
             got = sha256(tmp)
-            if got != oid or os.path.getsize(tmp) != size:
+            if got != oid or (size > 0 and os.path.getsize(tmp) != size):
                 os.remove(tmp)
                 raise ValueError(f"media: {path} came back as {got[:12]}…, not {oid[:12]}…")
+            fetched += os.path.getsize(tmp)
             os.replace(tmp, blob)
-            fetched += size
         dest = os.path.join(work, path)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         if os.path.lexists(dest):
@@ -122,7 +143,7 @@ def named(cache, oid, path):
         return out
     try:
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        tmp = f"{out}.part-{os.getpid()}"
+        tmp = f"{out}.part-{uuid.uuid4().hex}"
         os.link(blob, tmp)
         os.replace(tmp, out)
         return out
