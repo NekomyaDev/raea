@@ -236,6 +236,7 @@ members = [
     "apps/tools",
     "apps/motion",
     "apps/engines",
+    "apps/forma",
     "apps/interchange",
     "apps/make",
     "apps/solid",
