@@ -6,7 +6,9 @@
 #
 #   POST /v1/jobs?args=JSON[&gpus=N][&gpu=KIND][&max_usd=X][&nv=1|0]   body: the project as a tar. {id}
 #   GET  /v1/jobs/ID?from=N                                    {log, next, exit?}, held up to 20 s for more
-#   GET  /v1/jobs/ID/out?as=zst|gz|tar                         the files the job made or changed; the job is removed
+#   GET  /v1/jobs/ID/out?as=zst|gz|tar                         the files the job made or changed (a plain read)
+#   DELETE /v1/jobs/ID                                         the finished job removed, once its files have arrived;
+#                                                              one nobody removes goes an hour after it finished
 #   GET  /v1/jobs/ID/media                                     with media=1: the job's media outputs [{path, oid, size}],
 #                                                              left out of /out
 #   POST /v1/jobs/ID/media {objects: [{path, oid, href, header}]}   PUTs each to its signed URL in R2 (farm_media.py)
@@ -26,7 +28,6 @@
 # - the clipping check (RAEA_CLIP_CHECK) is off on the GPUs: it is an agent's lint, and on a server's CPU it took more
 #   of a render than its frames (bench/gpus.py)
 
-import contextlib
 import json
 import os
 import re
@@ -43,22 +44,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CLOUD = os.path.dirname(os.path.dirname(HERE))
 
 
-def raea_version(env=os.environ, local=None, latest=None):
+def raea_version(env=os.environ, latest=None):
     """The raea the farm renders with: RAEA_VERSION when it's set (a deploy that pins one, and every container, whose
     image carries the version it was built with), else, at a deploy, raea's newest release, as the boxes take
-    (deploy/sprites/box.sh). Until 11-29 this was "0.1.6" unless a deploy remembered the variable, and none did: the
-    farm drew 0.1.12 boxes' compositions with a raea six releases old, and a container, which never had the variable,
-    said 0.1.6 in /v1/health whatever its image held."""
+    (deploy/fly/box.sh). There is no fallback: a fixed one went stale and drew the boxes' compositions with a raea
+    six releases old, so a deploy that can't read the newest release stops and asks for RAEA_VERSION."""
     if env.get("RAEA_VERSION"):
         return env["RAEA_VERSION"]
-    if modal.is_local() if local is None else local:
-        try:
-            v = (latest or _latest_release)()
-            if re.fullmatch(r"\d+\.\d+\.\d+", v or ""):
-                return v
-        except Exception:  # no network at a deploy: the fallback below, and the deploy's own log says which
-            pass
-    return RAEA_FALLBACK
+    try:
+        v = (latest or _latest_release)()
+    except Exception as e:
+        raise SystemExit(f"farm: couldn't read raea's newest release ({e}); set RAEA_VERSION") from e
+    if not re.fullmatch(r"\d+\.\d+\.\d+", v or ""):
+        raise SystemExit(f"farm: raea's newest release read as {v!r}; set RAEA_VERSION")
+    return v
 
 
 def _latest_release():
@@ -69,7 +68,6 @@ def _latest_release():
         return r.geturl().rstrip("/").rsplit("/v", 1)[-1]
 
 
-RAEA_FALLBACK = "0.1.12"
 RAEA = raea_version()
 BLENDER = os.environ.get("RAEA_FARM_BLENDER", "5.3.0")
 # The GPUs each kind of job takes, the first Modal has free (bench/gpus.py, 11-17): raea's frames are bound by its CPU
@@ -89,6 +87,9 @@ JOB_CPUS = int(os.environ.get("RAEA_FARM_JOB_CPUS", "32"))
 CPUS = int(os.environ.get("RAEA_FARM_CPUS", "128"))
 ROOT = "/farm"
 JOBS = f"{ROOT}/jobs"
+# finished jobs the sweep moved aside, emptied outside the volume gate (a rename is quick; removing a job's GBs of frames
+# under the gate held a box's download past Modal's 150 s)
+TRASH = f"{ROOT}/trash"
 
 image = (
     modal.Image.from_registry("debian:trixie-slim", add_python="3.12")
@@ -162,7 +163,7 @@ if os.path.isdir(os.path.join(OVERLAY, "video")):
         "cp $O/raea/src/index.tsx $S/raea/src/index.tsx && echo 'overlay: zones'; fi"
     )
 # last: files added without copy (these) can't be followed by a build step
-image = image.add_local_python_source("farm_plan", "farm_media", "prices", "farm_scene", "farm_keys", "farm_proxy")
+image = image.add_local_python_source("farm_gate", "farm_plan", "farm_media", "prices", "farm_scene", "farm_keys", "farm_proxy")
 
 app = modal.App(os.environ.get("RAEA_FARM_APP", "raea-farm"), image=image)
 vol = modal.Volume.from_name("raea-farm", create_if_missing=True, version=2)
@@ -387,10 +388,11 @@ def raea_frames(id, args, frames=None, first=0, probe=False, video=False, env=No
     if probe:
         code, out, s = run(["raea", *args, "--frame", "0", "-o", "/tmp/probe.png", "--manifest", "/tmp/probe.json"], cwd=work, env=env)
         m = json.load(open("/tmp/probe.json")) if os.path.exists("/tmp/probe.json") else {}
-        # what frame 0 brought up to date in the work folder (styles.gen.ts, written by raea when it's older than the
-        # code), for the parts after it: uncommitted, every part's container rewrote it on the volume at once, truncating
-        # it under the others, and 14 of a Dutch cut's parts refused with "couldn't bundle edit.tsx: Unterminated
-        # string" (12-05, run 19: the cut was lost)
+        # what frame 0 brought up to date in the work folder, for the parts after it: a raea before the poteto audit
+        # (0.1.17-rc4 and older, what the farm runs until the next release) writes styles.gen.ts there when it's older
+        # than the code. Uncommitted, every part's container rewrote it on the volume at once, truncating it under the
+        # others, and 14 of a Dutch cut's parts refused with "couldn't bundle edit.tsx: Unterminated string" (12-05,
+        # run 19: the cut was lost). A raea that compiles it into each bundle's own folder leaves nothing to commit here
         vol.commit()
         return {"code": code, "out": out[-3000:], "s": s, "length": m.get("length"), "fps": m.get("fps"), "w": m.get("width"), "h": m.get("height"), "kind": kind(), "manifest": m, **life()}
     if frames is None:
@@ -615,87 +617,16 @@ def scene_run(frames: list[str]) -> list:
 def api():
     import asyncio
 
+    import farm_gate
+
     from fastapi import FastAPI, HTTPException, Request
     from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
     web = FastAPI()
     token = os.environ["RAEA_CLOUD_TOKEN"]
 
-    # This container serves many requests at once, and a volume reload refuses while any of them has a file open
-    # (ConflictError) and, when it goes ahead, takes /farm away from a request mid-write (PermissionError making a
-    # job's folder). 11-25: StreetTalk's renders lost a finished job's results (GET out: 500) and failed to start
-    # (POST jobs: 500) whenever two agents rendered together. So requests that touch the volume share it, and a
-    # reload waits until none of them is in it.
-    class Gate:
-        # 12-04 (one-check proof, 12 cuts in flight): blob uploads and other requests kept the volume in use without a
-        # break, a reload waited for none of them to be in it, and GET out sat behind it past Modal's 150 s web limit:
-        # 408, and Elfster's finished cut was lost. So a waiting reload holds new users back (it goes next), a reload
-        # that starts after a request asked for one serves that request too, and a wait has a limit (a 503, asked again)
-        def __init__(self):
-            self.users = 0
-            self.reloading = False
-            self.waiting = 0
-            self.begun = 0  # reloads started
-            self.fresh = 0  # the latest reload that worked, by its start
-            self.cond = asyncio.Condition()
-
-        @contextlib.asynccontextmanager
-        async def use(self):
-            async with self.cond:
-                await self.cond.wait_for(lambda: not self.reloading and not self.waiting)
-                self.users += 1
-            try:
-                yield
-            finally:
-                async with self.cond:
-                    self.users -= 1
-                    self.cond.notify_all()
-
-        async def reload(self, wait: bool = True, within: "float | None" = None) -> bool:
-            """the volume as other containers committed it; with wait=False skipped (False) while the volume is in use,
-            and False when `within` seconds pass first"""
-            async with self.cond:
-                if not wait and (self.users or self.reloading or self.waiting):
-                    return False
-                want = self.begun + 1
-                self.waiting += 1
-                try:
-                    ready = lambda: self.fresh >= want or (not self.users and not self.reloading)
-                    if within is None:
-                        await self.cond.wait_for(ready)
-                    else:
-                        await asyncio.wait_for(self.cond.wait_for(ready), within)
-                except asyncio.TimeoutError:
-                    return False
-                finally:
-                    self.waiting -= 1
-                    self.cond.notify_all()
-                if self.fresh >= want:
-                    return True
-                self.reloading = True
-                self.begun += 1
-                mine = self.begun
-            ok = False
-            try:
-                for pause in (0.5, 1, 2, 4, 0):
-                    try:
-                        await vol.reload.aio()
-                        ok = True
-                        return True
-                    except Exception as e:  # modal.exception.ConflictError: a file open elsewhere in this container
-                        if not pause:
-                            print(f"raea farm: the volume wouldn't reload: {e}")
-                            return False
-                        await asyncio.sleep(pause)
-                return False
-            finally:
-                async with self.cond:
-                    self.reloading = False
-                    if ok:
-                        self.fresh = mine
-                    self.cond.notify_all()
-
-    gate = Gate()
+    # requests that touch the volume share it, and a reload waits until none of them is in it (farm_gate.py)
+    gate = farm_gate.Gate(vol)
     # under Modal's 150 s web request limit, past which the request is lost (408) and a box can't ask again
     RELOAD_WAIT_S = 100
 
@@ -807,6 +738,38 @@ def api():
         ws = [{"text": w.get("word", "").strip(), "start": float(w.get("start", 0)), "end": float(w.get("end", w.get("start", 0)))} for w in got.get("words") or [] if w.get("word", "").strip()]
         return {"model": got.get("_model", "openai/whisper-large-v3"), "duration": got.get("duration"), "text": got.get("text", ""), "words": ws}
 
+    # a finished job nobody removed (a box too old to send DELETE, or one that stopped first) goes after this, as
+    # server/jobs.ts's KEEP_MS
+    KEEP_S = 3600
+
+    def sweep():
+        """the finished jobs this container sees left longer than KEEP_S, moved to TRASH (empty_trash removes them,
+        outside the gate): their ids"""
+        gone, now = [], time.time()
+        for id in os.listdir(JOBS) if os.path.isdir(JOBS) else []:
+            try:
+                ended = os.path.getmtime(f"{JOBS}/{id}/changed.txt")  # written as the job ends
+            except OSError:  # still running
+                continue
+            if now - ended > KEEP_S:
+                os.makedirs(TRASH, exist_ok=True)
+                try:
+                    os.rename(f"{JOBS}/{id}", f"{TRASH}/{id}-{uuid.uuid4().hex[:8]}")
+                except OSError:
+                    continue  # left for the next sweep
+                gone.append(id)
+        return gone
+
+    def empty_trash():
+        """TRASH emptied: the volume's next commit takes the removal with it"""
+        for n in os.listdir(TRASH) if os.path.isdir(TRASH) else []:
+            shutil.rmtree(f"{TRASH}/{n}", ignore_errors=True)
+
+    async def forget(ids):
+        for id in ids:
+            for k in (id, f"{id}:exit"):
+                await logs.pop.aio(k, None)
+
     @web.post("/v1/jobs")
     async def start(req: Request):
         check(req)
@@ -829,7 +792,11 @@ def api():
             if x.returncode:
                 shutil.rmtree(f"{JOBS}/{id}", ignore_errors=True)
                 raise HTTPException(400, f"the folder didn't unpack: {x.stderr.strip()}")
+            swept = await asyncio.to_thread(sweep)
             await vol.commit.aio()
+        await forget(swept)
+        if swept:
+            asyncio.get_running_loop().run_in_executor(None, empty_trash)  # not awaited: the job starts now
         await logs.put.aio(id, [])
         await coordinate.spawn.aio(id, args, opts)
         return {"id": id}
@@ -935,12 +902,22 @@ def api():
         pack = {"zst": ["--zstd"], "gz": ["--gzip"], "tar": []}.get(req.query_params.get("as", "zst"), ["--zstd"])
         async with gate.use():
             r = await asyncio.to_thread(subprocess.run, ["tar", *pack, "-cf", "-", "-C", f"{JOBS}/{id}/work", "--verbatim-files-from", "-T", f"{JOBS}/{id}/changed.txt"], capture_output=True)
-            shutil.rmtree(f"{JOBS}/{id}", ignore_errors=True)
-            await vol.commit.aio()
-        for k in (id, f"{id}:exit"):
-            await logs.pop.aio(k, None)
         if r.returncode:
             raise HTTPException(500, f"the results didn't pack: {r.stderr.decode().strip()}")
         return Response(r.stdout, media_type="application/octet-stream")
+
+    # GET out reads and never removes: when it removed the job before its answer was sent, an answer lost on the way
+    # lost the render. The box removes it here once the files have arrived whole
+    @web.delete("/v1/jobs/{id}")
+    async def drop(id: str, req: Request):
+        check(req)
+        if await logs.get.aio(f"{id}:exit") is None:
+            raise HTTPException(404, "no such finished job")
+        await reloaded()
+        async with gate.use():
+            shutil.rmtree(f"{JOBS}/{id}", ignore_errors=True)
+            await vol.commit.aio()
+        await forget([id])
+        return {"id": id, "dropped": True}
 
     return web

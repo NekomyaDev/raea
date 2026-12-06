@@ -91,7 +91,8 @@ Feature: raea cloud: raea and an ACP agent on a server of your own (sdk/cloud)
     Scenario: CL14. A render job, and a GPU that sleeps when idle
       Then POST /v1/jobs?args=JSON takes a project as a tar (zstd, gzip or none) and runs `raea ARGS` on it in a folder
         of its own; GET /v1/jobs/ID?from=N follows its output in requests of 20 s at most (a serverless platform's
-        proxy cuts longer ones); GET /v1/jobs/ID/out returns the files it made or changed, and the job is dropped
+        proxy cuts longer ones); GET /v1/jobs/ID/out returns the files it made or changed, as often as asked, and
+        DELETE /v1/jobs/ID drops the job once they have arrived (one nobody drops goes an hour after it ends)
       And deploy/modal/raea_cloud.py runs the image on a Modal GPU (an L4, else an A10G, else a T4, unless
         RAEA_CLOUD_GPU names others or none), one container that starts on a request and stops after five idle
         minutes, the token in a Modal secret
@@ -101,10 +102,12 @@ Feature: raea cloud: raea and an ACP agent on a server of your own (sdk/cloud)
         job and lands what it made back in the project; its paths are made relative to the project, an output outside
         it is moved to its place after, and an input outside it renders on the box with a line saying why
       And a worker that can't be reached fails the render unless RAEA_CLOUD_GPU_FALLBACK=cpu
+      And a worker on another raea version than the box's fails the render before anything is sent, naming both,
+        unless RAEA_CLOUD_GPU_ANY_VERSION=1
       And every other raea command runs on the box
 
     Scenario: CL16. raea cloud's boxes are Fly Machines
-      Given the boxes were Sprites (deploy/sprites/), which ran at most 10 at once, read their disk in about 26 ms a
+      Given the boxes were Sprites, which ran at most 10 at once, read their disk in about 26 ms a
         read and stopped at 8 cores and 16 GB (12-03)
       Then each box is a Fly app of its own (raea-box-N for the box raea-N) with one Machine of deploy/fly/Dockerfile,
         8 dedicated cores and 16 GB, and a volume for its home folder: the agents' sign-ins, ~/.raea-cloud.env, ~/work
@@ -113,8 +116,7 @@ Feature: raea cloud: raea and an ACP agent on a server of your own (sdk/cloud)
       And the server exits when the box has been idle RAEA_CLOUD_IDLE_STOP_MIN minutes (no request, connection,
         process working in ~/work, or hold file touched lately: server/idle.ts), the Machine stays stopped, and Fly's
         proxy starts it again at the next request
-      And deploy/fly/box.sh makes a box (up), moves a Sprite's (move: its token kept, its home sent from the Sprite
-        straight to the new box's file API), and puts every box on a release (latest)
+      And deploy/fly/box.sh makes a box (up), lists raea cloud's boxes (list) and puts every box on a release (latest)
       And a file PUT to a box streams to disk and lands whole, never held in memory
 
   Rule: it is proven end to end

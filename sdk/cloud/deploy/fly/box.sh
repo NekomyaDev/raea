@@ -1,6 +1,6 @@
 #!/bin/bash
-# raea cloud's agent boxes as Fly Machines (12-03; they were Sprites, deploy/sprites/, which ran at most 10 at once and
-# read their disk in about 26 ms a read). Each box is a Fly app of its own (raea-box-2 is the box raea-2) with one
+# raea cloud's agent boxes as Fly Machines (they were Sprites, which ran at most 10 at once and read their disk in about
+# 26 ms a read). Each box is a Fly app of its own (raea-box-2 is the box raea-2) with one
 # Machine of the box image (Dockerfile here) and one volume for its home folder: the agents' sign-ins, the box's
 # settings (~/.raea-cloud.env) and ~/work. The Machine stops itself when the box is idle (server/idle.ts) and Fly's
 # proxy starts it at the next request, so it bills while it works. From sdk/cloud:
@@ -9,9 +9,8 @@
 #                                       none is named) and sdk/cloud's server from this tree (RAEA_CLOUD_REF: from
 #                                       raea's repo at that commit). Prints the image, kept in ~/.config/raea-cloud/fly-image
 #   deploy/fly/box.sh up NAME           the box made or brought onto the last image built: its app, addresses, volume,
-#                                       settings and Machine, then its health
-#   deploy/fly/box.sh move NAME         a Sprite box onto Fly: its settings (its token too, so raea cloud's list only
-#                                       changes address) and its home folder copied, then listed in raea cloud
+#                                       settings (the farm's rewritten from farm.env each time) and Machine, then its
+#                                       health
 #   deploy/fly/box.sh register NAME     the box into raea cloud's list at its Fly address (POST /v1/admin/boxes)
 #   deploy/fly/box.sh status NAME       its address, Machine and health
 #   deploy/fly/box.sh token NAME        its RAEA_CLOUD_TOKEN
@@ -46,6 +45,12 @@ app() { echo "raea-box-${1#raea-}"; }
 url() { echo "https://$(app "$1").fly.dev"; }
 envfile() { echo "$CONF/boxes/$1.env"; }
 need_name() { [ -n "$NAME" ] || { echo "fly box: name the box (raea-2)"; exit 2; }; }
+# raea cloud's admin API and its staff key: RAEA_CLOUD_ADMIN_KEY, else the Mac's keychain (raea-cloud-prod-staff-key)
+staff() {
+  api=${RAEA_CLOUD_API:-https://api.raea.cloud}
+  key=${RAEA_CLOUD_ADMIN_KEY:-$(security find-generic-password -s raea-cloud-prod-staff-key -w 2> /dev/null || true)}
+  [ -n "$key" ] || { echo "fly box: no staff key (RAEA_CLOUD_ADMIN_KEY, or raea-cloud-prod-staff-key in the keychain)"; exit 2; }
+}
 # whether the org has an app by this name (fly apps list --json: its table draws borders round each name)
 has_app() { fly apps list --org "$ORG" --json 2> /dev/null | python3 -c 'import json,sys; sys.exit(0 if any(a.get("Name") == sys.argv[1] for a in json.load(sys.stdin)) else 1)' "$1"; }
 machine() { fly machines list -a "$(app "$1")" --json 2> /dev/null | python3 -c 'import json,sys
@@ -90,12 +95,17 @@ up)
   [ -n "$image" ] || { echo "fly box: no image built yet (deploy/fly/box.sh image)"; exit 2; }
   a=$(app "$NAME") f=$(envfile "$NAME")
   mkdir -p "$CONF/boxes" && chmod 700 "$CONF/boxes"
+  grep -q '^RAEA_CLOUD_GPU_TOKEN=' "$FARM" 2> /dev/null || { echo "fly box: $FARM names no farm (RAEA_CLOUD_GPU_URL, RAEA_CLOUD_GPU_TOKEN)"; exit 2; }
   if [ ! -s "$f" ]; then
-    # a new box: its own token, and the farm's settings
-    [ -f "$FARM" ] || { echo "fly box: $FARM names no farm (RAEA_CLOUD_GPU_URL, RAEA_CLOUD_GPU_TOKEN)"; exit 2; }
-    (umask 077; { echo "RAEA_CLOUD_TOKEN=$(openssl rand -hex 32)"; grep '^RAEA_CLOUD_GPU_' "$FARM"; echo "RAEA_API=https://api.raea.cloud"; } > "$f")
+    # a new box: its own token
+    (umask 077; { echo "RAEA_CLOUD_TOKEN=$(openssl rand -hex 32)"; echo "RAEA_API=https://api.raea.cloud"; } > "$f")
     echo "fly box: $NAME is new: settings in $f (its agent key: deploy/fly/box.sh key $NAME)"
   fi
+  # the farm's settings, rewritten from farm.env on every up: a farm made again (workspace.sh rotate) reaches every
+  # box, never only the new ones
+  farm_was=$(grep '^RAEA_CLOUD_GPU_' "$f" || true)
+  (umask 077; { grep -v '^RAEA_CLOUD_GPU_' "$f" || true; grep '^RAEA_CLOUD_GPU_' "$FARM"; } > "$f.new" && mv "$f.new" "$f")
+  [ "$farm_was" = "$(grep '^RAEA_CLOUD_GPU_' "$f")" ] && farm_new=0 || farm_new=1
   has_app "$a" || fly apps create "$a" --org "$ORG" > /dev/null
   fly ips list -a "$a" 2> /dev/null | grep -q 'v6' || {
     fly ips allocate-v4 --shared -a "$a" > /dev/null
@@ -117,72 +127,18 @@ up)
     fly machine update "$id" -a "$a" --image "$image" --vm-size "$SIZE" --autostart --autostop=off --restart on-failure -y > /dev/null
     fly machine wait "$id" -a "$a" --state started --wait-timeout 120 > /dev/null 2>&1 || true
   fi
+  # a running box takes changed farm settings only from its secrets (start.sh reads them before its disk's copy):
+  # applied, which restarts the Machine once, and only when they changed
+  if [ -n "$id" ] && [ "$farm_new" = 1 ]; then
+    fly secrets deploy -a "$a" > /dev/null || { echo "fly box: $NAME's new farm settings didn't deploy"; exit 1; }
+    echo "fly box: $NAME now renders on $(sed -n 's/^RAEA_CLOUD_GPU_URL=//p' "$f")"
+  fi
   healthy "$NAME" > /dev/null || { echo "fly box: $NAME didn't answer at $(url "$NAME")"; exit 1; }
   "$0" status "$NAME"
   ;;
-move)
-  need_name
-  # the Sprite's settings, its token among them, so raea cloud only changes the box's address
-  . "$(dirname "$0")/../sprites/org.sh"
-  f=$(envfile "$NAME")
-  mkdir -p "$CONF/boxes" && chmod 700 "$CONF/boxes"
-  (umask 077; sprite exec -o "$ORG" -s "$NAME" -- cat /home/sprite/.raea-cloud.env > "$f")
-  grep -q '^RAEA_CLOUD_TOKEN=' "$f" || { echo "fly box: couldn't read $NAME's settings from its Sprite"; exit 1; }
-  ORG=$(sed -n 's/^RAEA_FLY_ORG=//p' "$FLY_CONF" | tail -1) "$0" up "$NAME"
-  # its home folder, but for caches anything can make again: agents' sign-ins, their sessions, ~/work. Sent by the
-  # Sprite itself straight to the new box's file API (it streams to disk), never through this Mac (12-03: through
-  # sprite exec it came at about 4 MB/s), then unpacked there
-  a=$(app "$NAME")
-  # a home that arrived whole in a try before this one is unpacked, not sent again (a .part is only part of one)
-  healthy "$NAME" > /dev/null || true
-  if fly ssh console -a "$a" -q -C "test -s /home/raea/work/.move/home.tar.zst" > /dev/null 2>&1; then
-    echo "fly box: $NAME's home arrived in a try before this one: unpacking it"
-  else
-  fly ssh console -a "$a" -q -C "rm -rf /home/raea/work/.move" > /dev/null 2>&1 || true
-  echo "fly box: sending $NAME's home from its Sprite to $(url "$NAME")"
-  # --no-stdin: a dropped link to the Sprite reconnects to the same session (12-03: all four copies lost theirs at
-  # once, 6 minutes in, and with stdin attached sprite exec refuses to reconnect)
-  sprite exec --no-stdin -o "$ORG" -s "$NAME" -- bash -c ". ~/.raea-cloud.env && tar -C /home/sprite --exclude=./.cache --exclude=./.npm --exclude=./.raea-cloud.env --exclude=./work/.move -cf - . | zstd -q -T0 -3 | curl -fsS --retry 0 -T - -H \"authorization: Bearer \$RAEA_CLOUD_TOKEN\" '$(url "$NAME")/v1/files?path=.move/home.tar.zst' && echo SENT-WHOLE" > "$CONF/boxes/$NAME.move.log" 2>&1 &
-  sending=$!
-  # what has arrived, every 15 s; nothing more in MOVE_STILL_S (2 minutes) and the copy is stopped there, never waited
-  # out (12-03, Shane: fail fast at every step)
-  tok=$(sed -n 's/^RAEA_CLOUD_TOKEN=//p' "$f" | tail -1)
-  got=-1 since=$SECONDS
-  while kill -0 "$sending" 2> /dev/null; do
-    n=$(curl -s -m 20 -H "authorization: Bearer $tok" "$(url "$NAME")/v1/files?path=.move" | python3 -c 'import json, sys
-try: print(sum(d.get("bytes") or 0 for d in json.load(sys.stdin)))
-except Exception: print(-1)')
-    if [ "${n:--1}" -gt "$got" ]; then
-      echo "fly box: $NAME: $((n / 1048576)) MB arrived"
-      got=$n since=$SECONDS
-    elif [ $((SECONDS - since)) -ge "${MOVE_STILL_S:-120}" ]; then
-      kill "$sending" 2> /dev/null
-      echo "fly box: $NAME's upload stopped growing at $((got / 1048576)) MB for $((SECONDS - since)) s: stopped; run move again"
-      exit 1
-    fi
-    sleep 15
-  done
-  wait "$sending"
-  grep -v 'bind: warning' "$CONF/boxes/$NAME.move.log"
-  grep -q SENT-WHOLE "$CONF/boxes/$NAME.move.log" || { echo "fly box: $NAME's home didn't arrive whole (above); nothing unpacked, run move again"; exit 1; }
-  fi
-  # unpacked there, saying so every 500 MB (a silent unpack of 26 GB looked stalled: 12-03, raea-4 and raea-6)
-  # run from inside the work folder, which the box's idle stop sees as work going on (server/idle.ts); the box woken
-  # first, as fly ssh doesn't start a stopped Machine
-  healthy "$NAME" > /dev/null || true
-  # and the box held while it unpacks (~/.raea-hold, which its idle stop reads): its image may be older than idle.ts's
-  # real-path match
-  fly ssh console -a "$a" -q -C "sh -c '(while kill -0 \$\$ 2> /dev/null; do touch /home/raea/.raea-hold; sleep 60; done) & cd /home/raea/work/.move && zstd -dqc home.tar.zst | tar -C /home/raea -xf - --checkpoint=50000 --checkpoint-action=echo=\"fly box: $NAME: %{}T unpacked\" && cd /home/raea && rm -rf work/.move && chown -R raea:raea /home/raea && du -sh /home/raea'"
-  # its own settings on its disk too, as a Sprite kept them
-  fly ssh console -a "$a" -q -C "sh -c 'umask 077; cat > /home/raea/.raea-cloud.env && chown raea:raea /home/raea/.raea-cloud.env'" < "$f"
-  # RAEA_BOX_REGISTER=0: copied, but raea cloud still sends work to the Sprite until deploy/fly/box.sh register NAME
-  if [ "${RAEA_BOX_REGISTER:-1}" = 0 ]; then echo "fly box: $NAME copied; not registered yet"; else "$0" register "$NAME"; fi
-  ;;
 register)
   need_name
-  api=${RAEA_CLOUD_API:-https://api.raea.cloud}
-  key=${RAEA_CLOUD_ADMIN_KEY:-$(security find-generic-password -s raea-cloud-prod-staff-key -w 2> /dev/null || true)}
-  [ -n "$key" ] || { echo "fly box: no staff key (RAEA_CLOUD_ADMIN_KEY, or raea-cloud-prod-staff-key in the keychain)"; exit 2; }
+  staff
   tok=$(sed -n 's/^RAEA_CLOUD_TOKEN=//p' "$(envfile "$NAME")")
   body=$(python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1], "url": sys.argv[2], "token": sys.argv[3], "first": sys.argv[4] == "1"}))' "$NAME" "$(url "$NAME")" "$tok" "${RAEA_BOX_FIRST:-0}")
   curl -fsS -X POST -H "authorization: Bearer $key" -H 'content-type: application/json' --data-binary @- "$api/v1/admin/boxes" <<< "$body" > /dev/null || { echo "fly box: raea cloud refused $NAME"; exit 1; }
@@ -196,7 +152,14 @@ status)
   echo
   ;;
 token) need_name; sed -n 's/^RAEA_CLOUD_TOKEN=//p' "$(envfile "$NAME")" ;;
-list) exec "$(dirname "$0")/../sprites/box.sh" list ;;
+list)
+  staff
+  curl -fsS -H "authorization: Bearer $key" "$api/v1/admin/boxes" | python3 -c '
+import json, sys
+for b in json.load(sys.stdin)["data"]:
+    bd = b.get("build") or {}
+    print(("* " if b["runs_work"] else "  ") + b["name"].ljust(10), b["note"].ljust(22), "build", bd.get("build", "?"), "commit", str(bd.get("commit", "?"))[:10], "dirty" if bd.get("dirty") else "", "raea", bd.get("raea", "?"))'
+  ;;
 latest)
   version=${2:-$(newest)}
   [ -n "$version" ] || { echo "fly box: couldn't read raea's newest release (gh signed in?)"; exit 2; }
@@ -220,15 +183,19 @@ key)
   k=$(printf %s "$k" | tr -d '[:space:]')
   case "$k" in raea_ak_*) ;; *) echo "fly box: that isn't a raea agent key (raea_ak_...)"; exit 2 ;; esac
   f=$(envfile "$NAME")
+  # the key the box already has changes nothing (no restart); the settings file is written once Fly has the key, so a
+  # failed import is tried again on the next run
+  [ "$(sed -n 's/^RAEA_AGENT_KEY=//p' "$f" | tail -1)" = "$k" ] && { echo "fly box: $NAME already has that agent key"; exit 0; }
+  printf 'RAEA_AGENT_KEY=%s\n' "$k" | fly secrets import -a "$(app "$NAME")" > /dev/null || { echo "fly box: $NAME's agent key didn't reach Fly"; exit 1; }
   (umask 077; { grep -v '^RAEA_AGENT_KEY=' "$f" || true; echo "RAEA_AGENT_KEY=$k"; } > "$f.new" && mv "$f.new" "$f")
-  printf 'RAEA_AGENT_KEY=%s\n' "$k" | fly secrets import -a "$(app "$NAME")" > /dev/null && echo "fly box: agent key on $NAME, its Machine restarted"
+  echo "fly box: agent key on $NAME, its Machine restarted"
   ;;
 sh)
   need_name
   if [ -n "${3:-}" ]; then fly ssh console -a "$(app "$NAME")" -q -C "$3"; else fly ssh console -a "$(app "$NAME")"; fi
   ;;
 *)
-  sed -n '2,25p' "$0"
+  sed -n '2,24p' "$0"
   exit 2
   ;;
 esac

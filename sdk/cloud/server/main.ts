@@ -19,8 +19,8 @@
 //                                       browser): {credential, email?}, handed back once, or {pending: true}
 //   WS   /v1/google-token/ID/screen     the box's own browser for that sign-in, over VNC (google-screen.ts)
 //   POST /v1/google-token/check {credential} one short Antigravity turn on it (or a Gemini API key): {ok, said, models}
-//   POST /host/judge {cwd, prompt}   a fresh session of the asking agent session's own agent, as the critic its rules are
-//                                       judged by: {text}. Its token is the session's RAEA_JUDGE_TOKEN (critic.ts)
+//   POST /host/judge {cwd, prompt}   a fresh session of the asking agent session's own agent, as the critic `raea fingerprint
+//                                       read` asks: {text}. Its token is the session's RAEA_JUDGE_TOKEN (critic.ts)
 //   WS   /v1/acp?agent=ID               one agent process per socket: a text frame is one ACP message to its stdin,
 //                                       each line it prints is one frame back. A caller signing the agent in as one of
 //                                       its own clients (raea cloud, per workspace) sends x-raea-agent-env: JSON of the
@@ -30,8 +30,9 @@
 //                                       Google sign-in (RAEA_GOOGLE_CREDENTIAL) is the one thing written: its token
 //                                       file, into that socket's own GEMINI_HOME, where Antigravity reads it.
 //   POST /v1/jobs?args=JSON             a render job: a folder in (tar.zst), `raea ARGS` on it, followed with
-//   GET  /v1/jobs/ID?from=N             short requests, and the files it made back from /out (jobs.ts); how a CPU
-//   GET  /v1/jobs/ID/out                box hands renders to a GPU worker (offload.ts)
+//   GET  /v1/jobs/ID?from=N             short requests, the files it made read from /out (as often as asked), and
+//   GET  /v1/jobs/ID/out                the job dropped once they have arrived (jobs.ts); how a CPU box hands renders
+//   DELETE /v1/jobs/ID                  to a GPU worker (offload.ts)
 //
 // Every route but /healthz needs RAEA_CLOUD_TOKEN: `Authorization: Bearer TOKEN`, or ?token= (a browser's WebSocket
 // can't set headers). The agent and raea get the container's environment without the token or the state keys.
@@ -271,7 +272,7 @@ const server = createServer(async (req, res) => {
       const gpu = process.env.RAEA_CLOUD_GPU_URL
       return json(res, {
         raea: raeaVersion(),
-        // what deploy/sprites/box.sh put here: the build's id, the commit, whether the tree was dirty (BUILD.json)
+        // what the box image was built from (deploy/fly/Dockerfile's BUILD.json): the build's id, the commit, whether the tree was dirty
         build: buildOf(),
         agent: def,
         agents: installed().map((a) => ({ id: a.id, version: a.version })),
@@ -279,7 +280,7 @@ const server = createServer(async (req, res) => {
         device: device(childEnv()),
         offload: gpu ? { url: gpu, commands: (process.env.RAEA_CLOUD_GPU_COMMANDS ?? "render").split(/\s+/).filter(Boolean) } : null,
         jobs: jobs.held(),
-        // agents running now: deploy/sprites/box.sh up waits for none before it restarts this server
+        // agents running now
         running: running.size,
       })
     }
@@ -306,6 +307,7 @@ const server = createServer(async (req, res) => {
       const f = await jobs.follow(job[1], Number(url.searchParams.get("from") ?? 0))
       return f ? json(res, f) : json(res, { error: "no job with that id" }, 404)
     }
+    if (job && !job[2] && req.method === "DELETE") return jobs.drop(job[1]) ? json(res, { id: job[1], dropped: true }) : json(res, { error: "no finished job with that id" }, 404)
     if (url.pathname === "/v1/claude-token" && req.method === "POST") return json(res, await startClaudeSignIn(childEnv()))
     if (url.pathname === "/v1/claude-token/check" && req.method === "POST") {
       const b = JSON.parse((await body(req)).toString("utf8") || "{}") as { token?: unknown }
@@ -376,7 +378,7 @@ server.on("upgrade", (req, socket, head) => {
     return socket.end(`HTTP/1.1 400 Bad Request\r\ncontent-type: text/plain\r\n\r\n${(e as Error).message}`)
   }
   const base = own ? { ...withoutKeys(childEnv()), ...agent.env, ...RUN_DEFAULTS, ...own } : { ...childEnv(), ...agent.env }
-  // this session's critic (critic.ts): the same agent, sign-in and environment, which `raea goal judge` in its shell asks
+  // this session's critic (critic.ts): the same agent, sign-in and environment, which `raea fingerprint read` in its shell asks
   const critic = registerCritic({ command: agent.command, args: agent.args, env: base, root: WORK }, PORT)
   const env = { ...base, ...critic.env }
   wss.handleUpgrade(req, socket, head, (ws) => {

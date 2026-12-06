@@ -4,11 +4,11 @@
 
 import assert from "node:assert/strict"
 import { execSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { parseSummary, pick } from "../server/gpu.ts"
-import { plan, projectRoot } from "../server/offload.ts"
+import { CHECK_ARGS, checkRender, otherRaea, plan, projectRoot } from "../server/offload.ts"
 import { shellEnv } from "../server/shell-os.ts"
 import { claudeStopHook, jobsOf, lastLine, markedEnd, sessionIn, transcriptOf, turnEndOf, watchEnd, watchTurnEnd } from "../server/turn-end.ts"
 import { landedQuery, linkIn, packCredential, unpackCredential } from "../server/google-token.ts"
@@ -269,4 +269,110 @@ console.log("units: ok")
   assert.ok(closed, "a caller that answered no ping wasn't ended")
   wss.close()
   console.log("ok an agent socket's caller gone is ended")
+}
+
+{
+  // a cloud render's check (offload.ts): an ERROR in the cut fails the render, and a check that can't run fails it too.
+  // The stand-in raea answers as the CLI does: `goal check FILE --at render` exits 1 on a cut with an error, and any
+  // other verb (`make check`, the old call) is refused with exit 2, which once let every cloud render pass unchecked
+  const dir = mkdtempSync(path.join(os.tmpdir(), "raea-check-"))
+  const raea = path.join(dir, "raea")
+  writeFileSync(raea, `#!/bin/sh
+[ "$1 $2 $4 $5" = "goal check --at render" ] || { echo "raea: raea $1 $2 is refused" >&2; exit 2; }
+grep -q ERROR "$3" && { echo "ERROR floor: clipped text"; exit 1; }
+exit 0
+`)
+  chmodSync(raea, 0o755)
+  const [bad, good] = [path.join(dir, "bad.mp4"), path.join(dir, "good.mp4")]
+  writeFileSync(bad, "ERROR")
+  writeFileSync(good, "fine")
+  assert.deepEqual(CHECK_ARGS(bad).slice(0, 2), ["goal", "check"])
+  assert.equal(checkRender(raea, bad, "pipe"), 1)
+  assert.equal(checkRender(raea, good, "pipe"), 0)
+  // a raea that refuses the call (as `make check` was refused) fails the render, never passes it
+  const old = path.join(dir, "old-raea")
+  writeFileSync(old, "#!/bin/sh\necho refused >&2\nexit 2\n")
+  chmodSync(old, 0o755)
+  assert.equal(checkRender(old, good, "pipe"), 2)
+  rmSync(dir, { recursive: true, force: true })
+  console.log("ok a cloud render's check")
+}
+
+{
+  // a job's files (jobs.ts): read as often as asked, the same each time, and gone only once dropped. GET out removed
+  // the job before its answer was sent, so an answer lost on the way lost the render. Needs GNU tar (the server's)
+  if (!execSync("tar --version", { encoding: "utf8" }).includes("GNU")) console.log("skipped a job's files: needs GNU tar")
+  else {
+    const home = mkdtempSync(path.join(os.tmpdir(), "raea-jobs-"))
+    const was = process.env.HOME
+    process.env.HOME = home
+    const jobs = await import("../server/jobs.ts")
+    process.env.HOME = was
+    const src = path.join(home, "src")
+    mkdirSync(src)
+    writeFileSync(path.join(src, "kept.txt"), "in")
+    const job = jobs.start(["-c", "echo made > made.txt"], execSync(`tar -cf - -C ${src} .`), "/bin/sh", process.env)
+    let f = await jobs.follow(job.id, 0)
+    while (f && f.exit === undefined) f = await jobs.follow(job.id, f.next)
+    assert.equal(f?.exit, 0)
+    const [a, b] = [jobs.out(job.id, "tar"), jobs.out(job.id, "tar")]
+    assert.ok(a && b && a.equals(b), "a second read of a job's files differs from the first")
+    assert.match(a.toString("latin1"), /made\.txt/)
+    assert.doesNotMatch(a.toString("latin1"), /kept\.txt/, "a file the run didn't touch came back")
+    assert.equal(jobs.drop(job.id), true)
+    assert.equal(jobs.out(job.id, "tar"), undefined, "a dropped job's files are still read")
+    assert.equal(jobs.drop(job.id), false)
+    rmSync(home, { recursive: true, force: true })
+    console.log("ok a job's files")
+  }
+}
+
+{
+  // the client's jobFiles against a farm that cuts its first answer off: asked again, and the job dropped (DELETE) only
+  // after the files arrived whole; a 404 is not asked again. Its media list and send, on a farm whose volume is busy,
+  // are asked again too
+  const http = await import("node:http")
+  const { RaeaCloud } = await import("../src/index.ts")
+  const seen: string[] = []
+  let outs = 0
+  const busy = new Set<string>()
+  const srv = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`)
+    if (req.url?.startsWith("/v1/jobs/gone/")) return void res.writeHead(404).end("no such finished job")
+    if (req.url === "/v1/jobs/j1/media") {
+      // the farm's volume busy at the first of each: a 503 the client asks again on (farm.py's reloaded())
+      if (!busy.has(req.method!)) return void (busy.add(req.method!), res.writeHead(503).end("the farm's volume is busy: try again"))
+      return void res.writeHead(200).end(req.method === "GET" ? '{"objects":[{"path":"a.mp4"}]}' : '{"uploaded":1,"bytes":3}')
+    }
+    if (req.method === "DELETE") return void res.writeHead(405).end()
+    if (outs++ === 0) {
+      res.writeHead(200, { "content-length": "100" }).write("cut")
+      return void res.destroy()
+    }
+    res.writeHead(200).end("files")
+  })
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok))
+  const cloud = new RaeaCloud({ url: `http://127.0.0.1:${(srv.address() as { port: number }).port}`, token: "t" })
+  assert.equal(Buffer.from(await cloud.jobFiles("j1", "tar")).toString(), "files")
+  assert.deepEqual(seen, ["GET /v1/jobs/j1/out?as=tar", "GET /v1/jobs/j1/out?as=tar", "DELETE /v1/jobs/j1"])
+  seen.length = 0
+  await assert.rejects(cloud.jobFiles("gone", "tar"), /404/)
+  assert.deepEqual(seen, ["GET /v1/jobs/gone/out?as=tar"])
+  seen.length = 0
+  assert.deepEqual(await cloud.jobMedia("j1"), [{ path: "a.mp4" }])
+  assert.deepEqual(await cloud.sendMedia("j1", []), { uploaded: 1, bytes: 3 })
+  assert.deepEqual(seen, ["GET /v1/jobs/j1/media", "GET /v1/jobs/j1/media", "POST /v1/jobs/j1/media", "POST /v1/jobs/j1/media"])
+  srv.close()
+  console.log("ok the client reads a job's files and media again on a busy farm, and drops the job after")
+}
+
+{
+  // a box hands its renders only to a worker on its own raea (offload.ts): an rc box against a full-release farm stops,
+  // naming both, unless RAEA_CLOUD_GPU_ANY_VERSION=1; a worker still reading its version goes
+  const why = otherRaea("0.1.17-rc4", "0.1.16", false)
+  assert.ok(why && why.includes("0.1.17-rc4") && why.includes("0.1.16"), `not both named: ${why}`)
+  assert.equal(otherRaea("0.1.16", "0.1.16", false), undefined)
+  assert.equal(otherRaea("0.1.17-rc4", "0.1.16", true), undefined)
+  assert.equal(otherRaea("0.1.16", "reading", false), undefined)
+  console.log("ok a box refuses a worker on another raea")
 }

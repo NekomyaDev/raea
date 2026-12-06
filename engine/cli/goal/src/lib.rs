@@ -1,14 +1,13 @@
-//! raea goal's verbs in raea's command line (docs/goal.feature): `raea goal check|tasks|seen|judge` and `raea make place`
-//! run by the loop's runner (sdk/goal/src/run.ts, on raea's JavaScriptCore with Node's core), the render moment (a
-//! render's video checked at its end), and how what the person typed is regrouped: the asset tools under `raea make`
-//! dispatched as their own verbs, and a verb that moved refused with where it went. raea-cli runs them (verbs.rs,
-//! usage.rs re-export them), so its own crate stays under the size limit.
+//! raea goal's verbs in raea's command line (docs/goal.feature): `raea check` (`raea goal check`), `raea goal tasks`
+//! and `raea make place` run by the loop's runner (sdk/goal/src/run.ts, on raea's JavaScriptCore with Node's core), the
+//! render moment (a render's video checked at its end), and how what the person typed is regrouped: the asset tools under `raea make`
+//! dispatched as their own verbs, and a verb that moved refused with where it went. raea-cli runs them (verbs.rs and
+//! usage.rs re-export them).
 
 use std::path::Path;
 
 /// `raea goal`'s verbs (docs/goal.feature): the loop's runner, sdk/goal/src/run.ts, run here on raea's JavaScriptCore
-/// with Node's core. `goal gates` (the record and critic gates the packs read) is apps/make's, and `goal next` this
-/// binary's own (next()).
+/// with Node's core. `goal next` is this binary's own (next()).
 pub const GOAL_TS: &[&str] = &["check", "tasks"];
 
 /// Verbs that asked a model for its opinion of the work, or the agent to say it looked (docs/check.feature): gone, and
@@ -21,7 +20,8 @@ pub fn gone(args: &[String]) -> Option<String> {
         (Some("goal"), Some("seen")) => "raea goal seen",
         (Some("goal"), Some("judge")) => "raea goal judge",
         (Some("goal"), Some("gates")) => "raea goal gates",
-        (Some("check"), _) if args.iter().any(|a| a == "--taste" || a == "--quick") => "raea check --taste",
+        (Some("check"), _) if args.iter().any(|a| a == "--quick") => "raea check --quick",
+        (Some("check"), _) if args.iter().any(|a| a == "--taste") => "raea check --taste",
         _ => return None,
     };
     Some(format!("{what} is gone (docs/check.feature): `raea check` is the one check, and a render checks its own output at its end. How the work should look and sound is the raea skill's and its guides', read while you make it; nothing grades it after."))
@@ -41,7 +41,7 @@ pub fn goal_ts(args: &[String]) -> Result<String, String> {
 
 /// The render moment (docs/goal.feature MK34): `raea goal check OUT --at render` on the video a render just wrote, its
 /// findings printed after the render's, 1 on an error. Not for a render inside another (RAEA_RECORD=off: a review's
-/// tiles, a quick check's stills) or one on raea cloud's farm (RAEA_GOAL_RENDER=0: the box that sent it runs it).
+/// tiles) or one on raea cloud's farm (RAEA_GOAL_RENDER=0: the box that sent it runs it).
 pub fn render_moment(args: &[String]) -> i32 {
     let off = |k: &str| std::env::var(k).is_ok_and(|v| v == "0" || v == "off");
     if args.first().map(String::as_str) != Some("render") || off("RAEA_GOAL_RENDER") || off("RAEA_RECORD") {
@@ -111,10 +111,7 @@ pub fn regroup(args: Vec<String>) -> Result<Vec<String>, String> {
     match (a0, a1) {
         (Some("make"), Some(t)) if MAKE_TOOLS.contains(&t) => Ok(args[1..].to_vec()),
         (Some(t), _) if MAKE_TOOLS.contains(&t) => Err(format!("raea {t} is now raea make {t}: the asset tools are under make, the loop under goal (raea help)")),
-        (Some("part"), _) => Err("raea part is gone: raea make component add NAME".into()),
-        (Some("next"), _) => Err(concat!("raea ", "next is now raea goal next").into()),
-        (Some("make"), Some(v @ ("check" | "seen" | "look" | "judge" | "gates"))) => Err(format!("raea make {v} is now raea goal {}: make is the asset tools, goal the loop that checks them", if v == "look" { "seen" } else { v })),
-        (Some("make"), Some("plan")) => Err(concat!("raea make ", "plan is now raea make blockout; a project's tasks are raea goal tasks").into()),
+        (Some("make"), Some(v @ ("check" | "seen" | "look" | "judge" | "gates"))) => Err(format!("raea make {v} is gone: `raea check` is the one check, and make is the asset tools (raea help)")),
         _ => Ok(args),
     }
 }
