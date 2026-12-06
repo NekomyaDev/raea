@@ -15,6 +15,14 @@ test("the frames pack's measures", () => {
   f = cutFaces([fr([[0, 598, 41, 82, 0.79]]), fr([[0, 594, 40, 84, 0.65]]), fr([whole])])
   assert.deepEqual(f.map((x) => [x.level, x.at, x.until]), [["warn", 0, 1]])
   assert.match(f[0].says, /72% sure it's a face/)
+  // beside a person's face 130 px tall the hand (0.63 of it) is still doubted; Body Shop's interviewer, cut by the edge
+  // at 0.74 and 0.61 but as tall as the face beside him (0.98), is a face: an error
+  const guest = [260, 300, 110, 130, 0.95]
+  f = cutFaces([fr([[0, 598, 41, 82, 0.79], guest]), fr([[0, 594, 40, 84, 0.65], guest]), fr([guest])])
+  assert.deepEqual(f.map((x) => x.level), ["warn"])
+  f = cutFaces([fr([[0, 280, 100, 128, 0.74], guest]), fr([[0, 282, 98, 127, 0.61], guest]), fr([guest])])
+  assert.deepEqual(f.map((x) => [x.level, x.at, x.until]), [["error", 0, 1]])
+  assert.doesNotMatch(f[0].says, /sure/)
   // a split screen: a lone line held; a caption's box (two lines close together) isn't one
   assert.deepEqual(splitsOf(fr([], [["h", 480, 0.8]])), [{ axis: "h", at: 480 }])
   assert.deepEqual(splitsOf(fr([], [["h", 446, 0.8], ["h", 513, 0.8]])), [])
@@ -32,4 +40,25 @@ test("the frames pack's measures", () => {
   assert.equal(smallText(m(720, 28))[0].level, "warn")
   assert.deepEqual(smallText(m(1080, 64)), [])
 
+})
+
+test("a render with no footage, or no sound, has no faces to read and nothing said to caption", async () => {
+  const { footageIn, soundIn } = await import("../src/facts.ts")
+  // 12-05: a local 3D shot (no video on any frame, no sound) waited on a scene reader for faces it couldn't have
+  const shot = { frames: [{ frame: 0, videos: [], text: [] }], sounds: { clips: [] } }
+  assert.equal(footageIn(shot), false)
+  assert.equal(soundIn(shot), false)
+  assert.equal(footageIn({ frames: [{ frame: 0 }, { frame: 1, videos: [{ src: "take.mp4" }] }] }), true)
+  assert.equal(footageIn(null), true, "no manifest: it may show footage")
+})
+
+test("a file with no sound track has no words, so the brief's lines are read off the screen", async () => {
+  const { audible, words } = await import("../src/media.ts")
+  const { execFileSync } = await import("node:child_process")
+  const { mkdtempSync } = await import("node:fs")
+  const dir = mkdtempSync(`${(await import("node:os")).tmpdir()}/silent-`)
+  const f = `${dir}/silent.mp4`
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", f])
+  assert.equal(audible(f), false)
+  assert.deepEqual(await words(f), [])
 })
