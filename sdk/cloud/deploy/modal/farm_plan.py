@@ -354,14 +354,12 @@ def _landed(r, kind, log, what, bill=None, got=None, again=None):
         bill.add(r)
     if again is not None and (r["code"] or (THREE_D_ON_GPU and (r.get("manifest") or {}).get("has3d"))):
         why = "it drew 3D" if not r["code"] else f"exit {r['code']}{' (SIGILL on ' + (r.get('cpu') or '?') + ')' if r['code'] == -4 else ''}: " + _said(r.get("out"))
-        log(f"raea farm: frames from {r.get('first')} didn't draw without a GPU ({why})"[:600])
+        # a host whose lavapipe dies of SIGILL is a fault to fix: farm.py NO_LAVAPIPE refuses its runs before they start
+        log(f"raea farm: frames from {r.get('first')} didn't draw without a GPU ({why}){': add its CPU to farm.py NO_LAVAPIPE' if r['code'] == -4 else ''}"[:600], err=r["code"] == -4)
         return None
     if got is not None:
         got.append(r)
     at = f" from {r['first']}" if r.get("first") is not None else ""
-    if r.get("sigill"):
-        # a host whose lavapipe dies of SIGILL is a fault to fix (farm.py SSE_ONLY), even when its run drew again
-        log(f"raea farm: frames{at} died of SIGILL on {r['sigill']} and drew again with SSE4.1: add this CPU to farm.py SSE_ONLY", err=True)
     log(f"raea farm: {r.get('frames')} {what} on a {r.get('kind') or kind}{at} in {r['s']:.1f} s{_split(r)}")
     if r["code"]:
         log(r["out"], err=True)
