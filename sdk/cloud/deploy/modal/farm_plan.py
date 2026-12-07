@@ -308,6 +308,10 @@ def spread(fn, kind, calls, log, what, bill=None, most=None, got=None, again=Non
     # an exception doesn't say which call raised it, so with `again` every call that didn't land goes back
     left = {c[3]: c for c in calls if len(c) > 3} if again is not None else {}
     for r in fn.starmap(calls, order_outputs=False, return_exceptions=True):
+        if again is not None and stops_missing(r, log, again):
+            if bill and isinstance(r, dict):
+                bill.add(r)
+            return 1
         c = _landed(r, kind, log, what, bill, got, again)
         if c is None:
             continue
@@ -339,6 +343,41 @@ def landed_segments(got, frames):
         if body:
             with open(f"{frames}/run-{r.get('first', 0):05d}.mp4", "wb") as f:
                 f.write(body)
+
+
+# raea's refusal of an input that isn't there: the file's path, then ffmpeg's and raea's own reader both saying so. Only
+# this ends a job at its first run; a SIGILL, a driver fault or a file a reader can't decode still goes to a GPU
+MISSING = re.compile(r"^REFUSED\s+(\S+): no backend reads it \(.*No such file or directory", re.M)
+
+
+def missing(out):
+    """the input a failed run's output says isn't there (MISSING), or None"""
+    m = MISSING.search(out or "")
+    return m.group(1) if m else None
+
+
+def stops_missing(r, log, again):
+    """A CPU run that came back refusing an input that isn't in the job ends the job here, its file and the nearest
+    names in its folder said, and nothing goes to a GPU: every other run reads the same file (12-07, round 52: Body
+    Shop named footage/TheBodyShop_Angle1_Broll1.mp4, a take the library hasn't got; its 32 runs failed on it, 6 failed
+    again on GPUs, and the agent heard after 178 s). True when it did. The keys can't catch it first: they leave a
+    clip whose file is missing out of their sounds (raea: "no sound file ..., so it's silent")."""
+    import difflib
+
+    path = missing(r.get("out")) if isinstance(r, dict) and r.get("code") else None
+    # the run saw the volume as it was when it started; the file there now means that view was stale (a reload it
+    # missed): the job goes on, the run back to a GPU as any failed run is
+    if not path or os.path.exists(path):
+        return False
+    rel = path.split("/work/", 1)[1] if "/work/" in path else path
+    folder = os.path.dirname(path)
+    there = sorted(n for n in (os.listdir(folder) if os.path.isdir(folder) else []) if "." in n and not n.endswith(".json"))
+    near = difflib.get_close_matches(os.path.basename(path), there, n=3, cutoff=0.5)
+    log(f"raea farm: {rel} isn't in the project (no such file), so no frame that reads it can draw: the job stops at its "
+        f"first run (frames from {r.get('first')}), and no GPU draws it again."
+        + (f" The nearest names there: {', '.join(near)}" if near else f" {os.path.dirname(rel) or '.'}/ holds {len(there)} files"), err=True)
+    again.clear()
+    return True
 
 
 def _said(out, n=3):
@@ -414,6 +453,16 @@ def hedged(fn, kind, calls, log, what, bill=None, most=None, got=None, again=Non
                     pass
             del out[first]
             took.append(clock() - o["at"])
+            if again is not None and stops_missing(r, log, again):
+                if bill and isinstance(r, dict):
+                    bill.add(r)
+                for rest in out.values():
+                    for h in rest["h"]:
+                        try:
+                            h.cancel()
+                        except Exception:
+                            pass
+                return 1
             c = _landed(r, kind, log, what, bill, got, again)
             if c is None:
                 again.append(o["call"])
