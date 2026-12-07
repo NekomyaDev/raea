@@ -98,7 +98,7 @@ jobs:
     # sdk/cloud's tests that need no container or farm (its npm test): the box server's pure parts and memory guard,
     # what a render sends the farm, and the farm's planner (its encode on ffmpeg), media and volume gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,7 +107,17 @@ jobs:
         with:
           node-version: 24
       - name: ffmpeg and numpy
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg python3-numpy
+        # the runner's EC2 mirror trickles (12-07: about 100 kB/s, #421's job ran out its 10 minutes twice here before a
+        # test ran), so apt reads Ubuntu's archive first and Azure's mirror after it, as tools-ffmpeg.yml has since 11-19
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: a
+        run: |
+          printf 'http://archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n' | sudo tee /etc/apt/apt-mirrors.txt
+          o="-o Acquire::Retries=5 -o Acquire::http::Timeout=30"
+          sudo -E apt-get $o update -q
+          sudo -E apt-get $o install -y -q --no-install-recommends ffmpeg python3-numpy
+        timeout-minutes: 8
       - name: sdk/cloud tests
         working-directory: sdk/cloud
         run: npm ci --no-fund --no-audit --loglevel=error && npm test
