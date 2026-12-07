@@ -425,3 +425,30 @@ assert now[0] < 100, now
 assert any("sent again" in l for l in lines), lines
 assert [c.cancelled for f, c in st.spawned if f == 40] == [True, True]
 ok("a run that hangs back while the rest are in is sent again, and the first answer kept: the render doesn't wait on it")
+
+# a video run's segment comes back as bytes with its answer and is written into the job's frames, not the volume
+with tempfile.TemporaryDirectory() as d:
+    got = [{"first": 0, "frames": 36, "seg": b"one"}, {"first": 36, "frames": 36, "seg": b"two"}, {"first": 72, "kept": True}]
+    fp.landed_segments(got, f"{d}/frames")
+    assert open(f"{d}/frames/run-00000.mp4", "rb").read() == b"one"
+    assert open(f"{d}/frames/run-00036.mp4", "rb").read() == b"two"
+    assert not os.path.exists(f"{d}/frames/run-00072.mp4") and all("seg" not in r for r in got), got
+ok("a video run's segment comes back with its answer and lands in the job's frames, the volume untouched")
+
+said = fp._said("[WARN symphonia_format_isomp4::atoms::stbl] ignoring ctts atom.\nthread 'main' panicked at x.rs:1\n[WARN symphonia] again\n")
+assert said == "thread 'main' panicked at x.rs:1", said
+assert fp._said("[WARN a]\n") == "it printed nothing but warnings"
+ok("a failed run says its last lines, the decoders' warnings left out")
+
+# the joined file's sound is held at -1 dBTP after AAC: a sound hotter than that comes back at or under it
+with tempfile.TemporaryDirectory() as d:
+    frames = f"{d}/frames"
+    os.makedirs(frames)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=30", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", f"{frames}/run-00000.mp4"], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc=0.95*sin(2*PI*3000*t)|0.95*sin(2*PI*3000*t):s=48000", "-t", "2", f"{d}/sound.wav"], check=True)
+    c, o, _ = fp.join(frames, f"{d}/out.mp4", f"{d}/sound.wav", run, 2.0)
+    assert c == 0, o
+    tp = fp.true_peak(f"{d}/out.mp4", run)
+    assert tp is not None and tp <= fp.CEILING_DBTP, tp
+    assert fp.true_peak(f"{d}/sound.wav", run) > fp.CEILING_DBTP - 0.5
+ok(f"a joined render's sound is held at {fp.CEILING_DBTP:g} dBTP after AAC (came back at {tp:.2f})")
