@@ -62,8 +62,10 @@ const RANK: Record<Said["level"], number> = { error: 0, warn: 1, note: 2 }
 export function collapse(xs: Said[]): Said[] {
   const firsts = new Map<string, { x: Said; same: number; lesser: number; to: number | null }>()
   for (const x of xs) {
-    // a fault found at many moments (located in time) is one line; distinct faults with no moment each keep theirs
-    const key = `${x.goal ?? ""}\u0000${x.file ?? ""}\u0000${x.check}\u0000${x.seconds ? "" : `${x.level}\u0000${x.says}`}`
+    // a fault found at many moments is one line; a fault with no moment, or a clip edge cutting a word (a sound ERROR,
+    // its own point to move to; 12-08, round 83: fixed one a pass over three passes), keeps its own
+    const own = !x.seconds || (x.check === "sound" && x.level === "error")
+    const key = `${x.goal ?? ""}\u0000${x.file ?? ""}\u0000${x.check}\u0000${own ? `${x.level}\u0000${x.says}` : ""}`
     const had = firsts.get(key)
     if (!had) firsts.set(key, { x, same: 0, lesser: 0, to: x.seconds?.[1] ?? null })
     else {
@@ -76,6 +78,14 @@ export function collapse(xs: Said[]): Said[] {
       else had.lesser++
       if (x.seconds && (had.to === null || x.seconds[1] > had.to)) had.to = x.seconds[1]
     }
+  }
+  // a rule's lesser findings at moments are counted under its first line of its own (the first cut word's)
+  for (const [k, g] of firsts) {
+    if (g.x.level === "error" || !g.x.seconds) continue
+    const head = [...firsts.entries()].find(([k2, h]) => k2 !== k && h.x.level === "error" && h.x.seconds && h.x.check === g.x.check && h.x.file === g.x.file && h.x.goal === g.x.goal)?.[1]
+    if (!head) continue
+    head.lesser += g.same + g.lesser + 1
+    firsts.delete(k)
   }
   return [...firsts.values()].map(({ x, same, lesser }) => {
     const more = [same ? `${same} more like it${x.seconds ? ", to the same fix" : ""}` : "", lesser ? `${lesser} lesser` : ""].filter(Boolean).join("; ")
