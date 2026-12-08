@@ -40,3 +40,64 @@ pub fn packages(sdk: &Path) -> Vec<(String, String)> {
         .filter_map(|(k, t)| Some((k, Path::new(&t).parent()?.to_string_lossy().into_owned())))
         .collect()
 }
+
+/// The `raea/<module>` names the list holds: its own keys, and for a `raea/…*` key each file in the folder it points
+/// at, sorted
+pub fn modules(sdk: &Path) -> Vec<String> {
+    let mut out = vec![];
+    for (k, t) in paths(sdk) {
+        if !k.starts_with("raea/") {
+            continue;
+        }
+        let (Some(prefix), Some(dir)) = (k.strip_suffix('*'), t.strip_suffix('*')) else {
+            out.push(k);
+            continue;
+        };
+        let Ok(rd) = std::fs::read_dir(sdk.join(dir)) else { continue };
+        for f in rd.flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            let stem = match name.strip_suffix(".tsx") {
+                Some(s) => s,
+                None => name.strip_suffix(".ts").unwrap_or(""),
+            };
+            // a module's file: not a declaration (x.d.ts) or a test (x.test.ts)
+            if !stem.is_empty() && !stem.contains('.') {
+                out.push(format!("{prefix}{stem}"));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The modules nearest a `raea/<module>` name the list hasn't got: those whose name holds it, or that it holds (raea/post:
+/// raea/post_process), at most five
+pub fn nearest(sdk: &Path, spec: &str) -> Vec<String> {
+    let want = spec.strip_prefix("raea/").unwrap_or(spec).to_lowercase();
+    let mut out = vec![];
+    for m in modules(sdk) {
+        let have = m.trim_start_matches("raea/").to_lowercase();
+        if !want.is_empty() && out.len() < 5 && (have.contains(&want) || want.contains(&have)) {
+            out.push(m);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sdk() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk")
+    }
+
+    #[test]
+    fn a_module_the_list_hasnt_got_resolves_to_nothing_and_names_its_nearest() {
+        assert!(resolve(&sdk(), "raea/3d").is_some());
+        assert!(resolve(&sdk(), "raea/post").is_none());
+        assert!(nearest(&sdk(), "raea/post").contains(&"raea/post_process".to_string()));
+        assert!(modules(&sdk()).contains(&"raea/words".to_string()));
+    }
+}
