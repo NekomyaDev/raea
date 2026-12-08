@@ -421,8 +421,10 @@ def _landed(r, kind, log, what, bill=None, got=None, again=None):
         bill.add(r)
     if again is not None and (r["code"] or (THREE_D_ON_GPU and (r.get("manifest") or {}).get("has3d"))):
         why = "it drew 3D" if not r["code"] else f"exit {r['code']}{' (SIGILL on ' + (r.get('cpu') or '?') + ')' if r['code'] == -4 else ''}: " + _said(r.get("out"))
-        # a host whose lavapipe dies of SIGILL is a fault to fix: farm.py NO_LAVAPIPE refuses its runs before they start
-        log(f"raea farm: frames from {r.get('first')} didn't draw without a GPU ({why}){': add its CPU to farm.py NO_LAVAPIPE' if r['code'] == -4 else ''}"[:600], err=r["code"] == -4)
+        # a host whose lavapipe dies of SIGILL (Zen 3 on some hosts only, so farm.py NO_LAVAPIPE leaves it in) is the farm's
+        # own: its run goes elsewhere, and the line is a note, not an error in the render's output for the agent to act on
+        # (12-08, round 65's playable: "add its CPU to farm.py NO_LAVAPIPE" twice in its render tool's answer)
+        log(f"raea farm: frames from {r.get('first')} didn't draw without a GPU ({why})"[:600])
         return None
     if got is not None:
         got.append(r)
@@ -571,7 +573,14 @@ def raea_render(args, opts, work, log, render, cpu_env, run, reload=lambda: None
     import resource
 
     kc0 = resource.getrusage(resource.RUSAGE_CHILDREN)
-    keyed, keys_s = farm_keys.read(rest, work, run, cpu_env, f"/tmp/{id}-keys.json") if video and opts.get("keys") else (None, 0)
+    # the job's folder on the coordinator's own disk (farm.copy_here), where its keys are read and its runs draw: a run then
+    # takes it with the bundle the keys made, and waits on the volume only for the media its links reach
+    t0 = time.time()
+    at = (opts.get("here") or (lambda: None))() if video and opts.get("keys") else None
+    if at and time.time() - t0 >= 1:
+        log(f"raea farm: copying the job's folder here took {time.time() - t0:.1f} s")
+    at = at or work
+    keyed, keys_s = farm_keys.read(rest, at, run, cpu_env, f"/tmp/{id}-keys.json") if video and opts.get("keys") else (None, 0)
     kc1 = resource.getrusage(resource.RUSAGE_CHILDREN)
     keys_cpu = (kc1.ru_utime + kc1.ru_stime) - (kc0.ru_utime + kc0.ru_stime)
     load = ""
@@ -611,7 +620,7 @@ def raea_render(args, opts, work, log, render, cpu_env, run, reload=lambda: None
     # from the originals: a draft at half size reads most of a 4K cut's footage at a quarter of its pixels
     if keyed and keyed.get("drawn") and opts.get("proxies") and gaps:
         t0 = time.time()
-        if farm_proxy.use(farm_proxy.plan(keyed["drawn"], work, run, opts["proxies"]), opts["proxy_make"], log, reload):
+        if farm_proxy.use(farm_proxy.plan(keyed["drawn"], at, run, opts["proxies"]), opts["proxy_make"], log, reload):
             opts.get("proxy_commit", lambda: None)()
         if time.time() - t0 >= 1:
             log(f"raea farm: the clips' copies (which to read at the size they're drawn) took {time.time() - t0:.1f} s")
@@ -681,11 +690,13 @@ def raea_render(args, opts, work, log, render, cpu_env, run, reload=lambda: None
         # that sees it runs without reloading (farm.py raea_frames)
         t0 = time.time()
         # the bundle the keys were read with, for every run to start from instead of bundling again (farm.py)
-        opts.get("share_bundle", lambda: None)()
-        open(f"{os.path.dirname(work)}/ready", "w").close()
-        opts.get("commit", lambda: None)()
+        # (the folder and the bundle handed to the runs by value: nothing to commit, farm.hand_on)
+        handed = opts.get("share_bundle", lambda: None)()
+        if not handed:
+            open(f"{os.path.dirname(work)}/ready", "w").close()
+            opts.get("commit", lambda: None)()
         if time.time() - t0 >= 1:
-            log(f"raea farm: marking the job ready took {time.time() - t0:.1f} s")
+            log(f"raea farm: {'handing the job on' if handed else 'marking the job ready'} took {time.time() - t0:.1f} s")
         log(f"raea farm: drawing starts {time.time() - began:.1f} s into the job (its keys read in {keys_s:.1f} s)")
     drew = time.time()
     code = (hedged if quick else spread)(render, kind, calls, log, "frames", bill, k, got, again) if calls else 0
@@ -700,6 +711,10 @@ def raea_render(args, opts, work, log, render, cpu_env, run, reload=lambda: None
         sr = max((r for r in got if r is not r0), key=lambda r: r.get("s") or 0, default=None)
         if sr and sr.get("times"):
             log(f"raea farm: the slowest run by raea's clocks ({sr.get('frames')} frames from {sr.get('first')}): {'; '.join(sr['times'])}"[:900])
+            # and its start, mark by mark (RAEA_STARTUP_TRACE): a run's start and end were 25-40 s against 13 s of frames
+            # in round 65, and raea's own clocks covered none of it
+            if sr.get("startup"):
+                log(f"raea farm: the slowest run's start, ms after raea was spawned: {'; '.join(sr['startup'])}"[:1200])
     if again:
         # what a container with no GPU couldn't draw, or drew 3D in (on a software rasteriser): a GPU draws it again
         log(f"raea farm: {len(again)} of {len(calls)} runs go to a GPU (they failed without one, or have 3D in them)")
