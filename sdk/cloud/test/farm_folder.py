@@ -13,7 +13,7 @@ import farm  # noqa: E402
 
 t = tempfile.mkdtemp()
 farm.JOBS = f"{t}/jobs"
-farm.HERE = f"{t}/here"
+farm.JOBS_HERE = f"{t}/here"
 farm.CACHES = {**farm.CACHES, "RAEA_BUNDLE_CACHE": f"{t}/bundles-coord"}
 farm.folders = {}
 blob = f"{t}/blobs/named/abc/take.mp4"
@@ -50,7 +50,7 @@ assert farm.hand_on(id) is True and id in farm.folders
 
 # the coordinator's copy here, as a GPU container: gone (another container), so the run writes it out
 coord = f"{t}/coord-copy"
-shutil.move(f"{farm.HERE}/{id}", coord)
+shutil.move(f"{farm.JOBS_HERE}/{id}", coord)
 farm.CACHES["RAEA_BUNDLE_CACHE"] = f"{t}/bundles-run"
 local, took = farm.took_folder(id)
 assert local == farm.here(id) and took == 1, (local, took)
@@ -88,9 +88,11 @@ print("ok a job with no folder handed on: its runs go the old way")
 # over FOLDER_MOST: no copy, nothing handed on
 farm.FOLDER_MOST = 10
 assert farm.copy_here(id) is None and not os.path.exists(farm.here(id))
-print("ok a folder over FOLDER_MOST isn't copied, and its runs read it on the volume")
+why = farm.hand_on(id)
+assert isinstance(why, str) and "over 0 MB" in why and "edit.tsx" in why, why
+print("ok a folder over FOLDER_MOST isn't copied, its runs read it on the volume, and hand_on says why:", why)
 
 farm.forget_folder(id)
-assert id not in farm.folders and not os.path.exists(f"{farm.HERE}/{id}")
+assert id not in farm.folders and not os.path.exists(f"{farm.JOBS_HERE}/{id}")
 print("ok forget_folder takes the copy and the Dict's entry away")
 shutil.rmtree(t)

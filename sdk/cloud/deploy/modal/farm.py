@@ -522,15 +522,18 @@ def _sha(path):
 # bundles in this Dict; each run writes it out at the same path (raea keys a bundle by the folder's absolute paths and
 # times), so the bundle hits and nothing waits on the volume but the media the links reach
 folders = modal.Dict.from_name("raea-farm-folders", create_if_missing=True)
-HERE = "/tmp/raea-jobs"
+# (not HERE: that is this file's own folder, which on() and reserved() put on sys.path)
+JOBS_HERE = "/tmp/raea-jobs"
 # a folder bigger than this goes the old way: its runs reload the volume and read it there
 FOLDER_MOST = 48 << 20
 # a file bigger than this stays on the volume, and the copy holds a link to it
 BIG_FILE = 16 << 20
+# why a job's folder went by the volume instead, for its log (12-08, round 66: every Dutch cut went the old way, unsaid)
+WHY = {}
 
 
 def here(id):
-    return f"{HERE}/{id}/work"
+    return f"{JOBS_HERE}/{id}/work"
 
 
 def copy_here(id):
@@ -566,8 +569,11 @@ def copy_here(id):
         return os.path.getsize(q)
 
     with ThreadPoolExecutor(32) as pool:
-        total = sum(pool.map(one, todo))
+        sizes = list(pool.map(one, todo))
+    total = sum(sizes)
     if total > FOLDER_MOST:
+        big = sorted(zip(sizes, (os.path.relpath(p, src) for p, _ in todo)), reverse=True)[:3]
+        WHY[id] = f"its folder copied is {total / 1e6:.0f} MB, over {FOLDER_MOST >> 20} MB (most: {', '.join(f'{r} {n / 1e6:.1f} MB' for n, r in big)})"
         shutil.rmtree(dest)
         return None
     return dest
@@ -578,7 +584,7 @@ def hand_on(id):
     where the job's runs take them (took_folder): False when there's no copy here, or the Dict refused it"""
     dest = here(id)
     if not os.path.isdir(dest):
-        return False
+        return WHY.pop(id, "its folder wasn't copied here")
     entries = []
     for base, dirs, files in os.walk(dest):
         rel = os.path.relpath(base, dest)
@@ -603,8 +609,8 @@ def hand_on(id):
                     bundles[n] = fh.read()
     try:
         folders[id] = {"entries": entries, "bundles": bundles}
-    except Exception:
-        return False
+    except Exception as e:
+        return f"the Dict refused its {sum(len(b) for _, k, b, _ in entries if k == 'file') / 1e6:.1f} MB folder: {e!r}"[:300]
     return True
 
 
@@ -612,7 +618,7 @@ def took_folder(id):
     """the job's folder written out at here(id) from what hand_on put (once on a container), its bundles where raea looks
     for them: (path, bundles taken), or (None, None) when the job didn't hand one on"""
     dest = here(id)
-    if os.path.exists(f"{HERE}/{id}/.whole"):
+    if os.path.exists(f"{JOBS_HERE}/{id}/.whole"):
         return dest, 0
     try:
         v = folders.get(id)
@@ -621,14 +627,14 @@ def took_folder(id):
     if not v:
         return None, None
     # what earlier jobs left on this container
-    if os.path.isdir(HERE):
-        for n in os.listdir(HERE):
-            p = f"{HERE}/{n}"
+    if os.path.isdir(JOBS_HERE):
+        for n in os.listdir(JOBS_HERE):
+            p = f"{JOBS_HERE}/{n}"
             if n != id and time.time() - os.path.getmtime(p) > 3600:
                 shutil.rmtree(p, ignore_errors=True)
-    tmp = f"{HERE}/{id}/.part-{uuid.uuid4().hex}"
-    os.makedirs(f"{HERE}/{id}", exist_ok=True)
-    with open(f"{HERE}/{id}/.reach.json", "w") as fh:
+    tmp = f"{JOBS_HERE}/{id}/.part-{uuid.uuid4().hex}"
+    os.makedirs(f"{JOBS_HERE}/{id}", exist_ok=True)
+    with open(f"{JOBS_HERE}/{id}/.reach.json", "w") as fh:
         json.dump([rel for rel, kind_, _, reached in v["entries"] if kind_ == "link" and reached], fh)
     for rel, kind_, body, ns in sorted(v["entries"], key=lambda e: e[1] != "dir"):
         q = os.path.normpath(os.path.join(tmp, rel))
@@ -644,7 +650,7 @@ def took_folder(id):
         shutil.rmtree(tmp, ignore_errors=True)
     else:
         os.replace(tmp, dest)
-    open(f"{HERE}/{id}/.whole", "w").close()
+    open(f"{JOBS_HERE}/{id}/.whole", "w").close()
     took = 0
     d = CACHES["RAEA_BUNDLE_CACHE"]
     os.makedirs(d, exist_ok=True)
@@ -669,7 +675,7 @@ def links_reach(dest):
 
 
 def forget_folder(id):
-    shutil.rmtree(f"{HERE}/{id}", ignore_errors=True)
+    shutil.rmtree(f"{JOBS_HERE}/{id}", ignore_errors=True)
     try:
         folders.pop(id)
     except Exception:
@@ -682,11 +688,12 @@ def share_bundle(id):
     composition again, 17-50 s of a run that drew its frames in 11 s, while a container's second run started in 1.5 s.
     raea keys a bundle by the folder's files (their paths and times) and its own build, so a run hits only reading the
     job's work folder where the coordinator did, and misses (bundling itself) otherwise"""
-    if hand_on(id):
+    handed = hand_on(id)
+    if handed is True:
         return True
     src, dest = CACHES["RAEA_BUNDLE_CACHE"], f"{JOBS}/{id}/bundles"
     if not os.path.isdir(src):
-        return
+        return handed
     os.makedirs(dest, exist_ok=True)
     sums = {}
     for n in os.listdir(src):
@@ -695,6 +702,7 @@ def share_bundle(id):
             sums[n] = _sha(f"{dest}/{n}")
     with open(f"{dest}/sums.json", "w") as f:
         json.dump(sums, f)
+    return handed
 
 
 def took_bundle(id):
