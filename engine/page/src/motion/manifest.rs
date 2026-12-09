@@ -20,7 +20,7 @@ impl BlitzPage {
         let stamps = |n: blitz_dom::NodeId, entry: &mut serde_json::Value| stamps(doc, n, entry);
         let (mut videos, mut text, mut pictures) = (Vec::new(), Vec::new(), Vec::new());
         // each owner's words, and the colour each is drawn in (its text node's parent's: a caption's accent span)
-        let mut owned: Vec<(blitz_dom::NodeId, Vec<String>, Vec<String>)> = Vec::new();
+        let mut owned: Vec<(blitz_dom::NodeId, Vec<String>, Vec<String>, Vec<(blitz_dom::NodeId, usize)>)> = Vec::new();
         // the whole document: a composition's sequences and screens are pages of their own under the root's
         let mut stack = vec![doc.root_node().id];
         while let Some(n) = stack.pop() {
@@ -123,18 +123,24 @@ impl BlitzPage {
                 continue;
             }
             let ink = node.parent.and_then(|p| doc.get_node(p)).and_then(|x| x.primary_styles()).filter(|_| !words.trim().is_empty()).map(|s| css(s.clone_color()));
-            match owned.iter_mut().find(|(o, _, _)| *o == owner) {
-                Some((_, ws, inks)) => {
+            // the element that styles these words, and how many letters it sets (setter below)
+            let set = node.parent.filter(|_| !words.trim().is_empty()).map(|p| (p, words.trim().chars().count()));
+            match owned.iter_mut().find(|(o, _, _, _)| *o == owner) {
+                Some((_, ws, inks, sets)) => {
                     ws.push(words.to_string());
                     inks.extend(ink);
+                    sets.extend(set);
                 }
-                None => owned.push((owner, vec![words.to_string()], ink.into_iter().collect())),
+                None => owned.push((owner, vec![words.to_string()], ink.into_iter().collect(), set.into_iter().collect())),
             }
         }
-        for (owner, words, inks) in owned {
+        for (owner, words, inks, sets) in owned {
             let Some(words) = run_text(&words) else { continue };
             let (Some(b), Some(node)) = (rect(owner), doc.get_node(owner)) else { continue };
-            let Some(s) = node.primary_styles() else { continue };
+            // its style: the owner's when any of its words are its own, else that of the element setting most of its letters
+            // (12-08, round 94: a 64 px hook in an inline-block pill inside a plain div read as the div's 16 px; tests/)
+            let setter = if sets.iter().any(|(p, _)| *p == owner) { owner } else { setter(&sets).unwrap_or(owner) };
+            let Some(s) = doc.get_node(setter).and_then(|x| x.primary_styles()) else { continue };
             let color = css(s.clone_color());
             let font = s.get_font();
             let align = match s.clone_text_align() {
@@ -417,6 +423,13 @@ fn svg_runs(g: &usvg::Group, a: f64) -> Vec<(String, usvg::Rect, f64)> {
         }
     }
     out
+}
+
+/// The element that sets most of a line's letters (its words' parents, each with the letters it set), the first of
+/// those tied; None for a line with no words
+fn setter<N: Copy + PartialEq>(sets: &[(N, usize)]) -> Option<N> {
+    let n = |p: N| sets.iter().filter(|(q, _)| *q == p).map(|(_, k)| k).sum::<usize>();
+    sets.iter().map(|(p, _)| *p).fold(None, |b: Option<N>, p| if b.is_none_or(|b| n(p) > n(b)) { Some(p) } else { b })
 }
 
 /// A computed colour as CSS (`rgb(…)`, or `rgba(…)` when it isn't opaque), as the manifest writes text colours
