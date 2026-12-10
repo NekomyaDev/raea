@@ -193,7 +193,6 @@ members = [
     "tools/bench/lightbench",
     "tools/bench/dual",
     "tools/bench/bridge/swatch",
-    "tools/bench/rerender/ios",
     "engine/core/alloc",
     "engine/runtime/bake",
     "engine/runtime/bundle",
