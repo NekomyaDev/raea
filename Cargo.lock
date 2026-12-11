@@ -13763,7 +13763,9 @@ dependencies = [
  "raea-io-clef",
  "raea-io-home",
  "raea-io-trace",
+ "raea-sys-columns",
  "raea-sys-fingerprint",
+ "raea-sys-fingerprint-use",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -13786,69 +13788,15 @@ dependencies = [
 name = "raea-app-check"
 version = "0.1.0"
 dependencies = [
- "raea-app-check-cause",
- "raea-app-check-flash",
- "raea-app-check-inbox",
- "raea-app-check-make",
- "raea-app-check-read",
- "raea-app-check-text",
+ "dunce",
+ "image",
+ "libc",
+ "raea-app-media",
  "raea-core-facts",
  "raea-io-home",
  "raea-io-media",
  "raea-io-trace",
  "raea-sys-measure",
- "serde_json",
-]
-
-[[package]]
-name = "raea-app-check-cause"
-version = "0.1.0"
-dependencies = [
- "image",
- "raea-core-facts",
- "serde_json",
-]
-
-[[package]]
-name = "raea-app-check-flash"
-version = "0.1.0"
-
-[[package]]
-name = "raea-app-check-inbox"
-version = "0.1.0"
-dependencies = [
- "raea-io-home",
- "serde_json",
-]
-
-[[package]]
-name = "raea-app-check-make"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "raea-core-facts",
- "raea-io-home",
- "serde_json",
-]
-
-[[package]]
-name = "raea-app-check-read"
-version = "0.1.0"
-dependencies = [
- "libc",
- "raea-app-media",
- "raea-io-home",
- "raea-io-media",
- "raea-sys-measure",
- "serde_json",
-]
-
-[[package]]
-name = "raea-app-check-text"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "raea-core-facts",
  "serde_json",
 ]
 
@@ -13868,9 +13816,8 @@ dependencies = [
  "dunce",
  "image",
  "raea-app-check",
- "raea-app-check-text",
  "raea-app-notes",
- "raea-app-registry",
+ "raea-app-workspace",
  "raea-core-facts",
  "raea-io-home",
  "raea-io-media",
@@ -13882,32 +13829,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-app-double"
-version = "0.1.0"
-dependencies = [
- "raea-app-ask",
- "raea-core-ask",
- "raea-io-assets",
- "raea-io-clef",
- "raea-sys-columns",
- "raea-sys-fingerprint",
- "raea-sys-fingerprint-use",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "raea-app-engines"
 version = "0.1.0"
 dependencies = [
  "dunce",
  "raea-app-forma",
- "raea-app-interchange",
  "raea-app-tools",
+ "raea-core-scene",
+ "raea-core-shape",
  "raea-io-home",
  "raea-runtime-bundle",
  "raea-runtime-calls",
  "raea-runtime-export",
+ "raea-runtime-scene",
  "serde_json",
  "zip",
 ]
@@ -13919,8 +13853,8 @@ dependencies = [
  "anyhow",
  "dunce",
  "fastrand",
+ "raea-app-ask",
  "raea-app-check",
- "raea-app-double",
  "raea-io-clef",
  "raea-io-home",
  "raea-sys-columns",
@@ -13959,19 +13893,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-app-interchange"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "raea-core-scene",
- "raea-core-shape",
- "raea-runtime-bundle",
- "raea-runtime-export",
- "raea-runtime-scene",
- "serde_json",
-]
-
-[[package]]
 name = "raea-app-layers"
 version = "0.1.0"
 dependencies = [
@@ -14004,6 +13925,8 @@ dependencies = [
  "image",
  "raea-core-facts",
  "raea-core-scene",
+ "raea-core-shape",
+ "raea-runtime-bundle",
  "raea-zoo",
  "resvg 0.48.1",
  "serde_json",
@@ -14081,17 +14004,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-app-registry"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "oxc",
- "raea-core-facts",
- "raea-io-home",
- "serde_json",
-]
-
-[[package]]
 name = "raea-app-scene"
 version = "0.1.0"
 dependencies = [
@@ -14109,29 +14021,6 @@ dependencies = [
  "raea-sys-notice",
  "raea-sys-stage",
  "serde_json",
-]
-
-[[package]]
-name = "raea-app-solid"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "raea-app-make",
- "raea-core-facts",
- "raea-core-shape",
- "raea-runtime-bundle",
- "serde_json",
-]
-
-[[package]]
-name = "raea-app-sound"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "raea-io-media",
- "raea-runtime-bundle",
- "raea-runtime-export",
- "raea-sys-mix",
 ]
 
 [[package]]
@@ -14179,8 +14068,8 @@ name = "raea-app-workspace"
 version = "0.1.0"
 dependencies = [
  "dunce",
+ "oxc",
  "raea-app-check",
- "raea-app-registry",
  "raea-core-facts",
  "raea-io-assets",
  "raea-io-home",
@@ -14417,14 +14306,11 @@ dependencies = [
  "raea-app-play",
  "raea-app-playable",
  "raea-app-scene",
- "raea-app-solid",
- "raea-app-sound",
  "raea-app-targets",
  "raea-app-tools",
  "raea-app-voice",
  "raea-app-workspace",
  "raea-bevy-plugins",
- "raea-cli-goal",
  "raea-cli-refused",
  "raea-core-alloc",
  "raea-core-animate",
@@ -14440,6 +14326,7 @@ dependencies = [
  "raea-neural",
  "raea-render",
  "raea-runtime-bake",
+ "raea-runtime-bundle",
  "raea-runtime-export",
  "raea-runtime-live",
  "raea-runtime-plugins",
@@ -14448,21 +14335,11 @@ dependencies = [
  "raea-runtime-wear",
  "raea-sys-fixes",
  "raea-sys-index",
+ "raea-sys-mix",
  "regex",
  "serde",
  "serde_json",
  "wsx",
-]
-
-[[package]]
-name = "raea-cli-goal"
-version = "0.1.0"
-dependencies = [
- "raea-app-make",
- "raea-core-facts",
- "raea-io-home",
- "raea-native",
- "serde_json",
 ]
 
 [[package]]
