@@ -1,7 +1,7 @@
 // A composition's <canvas> with the web's 2D context (#55): getContext("2d") on its ref is @raea/ui's
 // CanvasRenderingContext2D (setTransform, createImageData, text, gradients, paths), the one an app page has, and its
 // display list goes to the element as its `__canvas2d` prop, which the page draws into the canvas's bitmap
-// (engine/systems/canvas) as it does an app page's. bevy-react's own context records another API that nothing here draws.
+// (engine/systems/page/src/canvas) as it does an app page's. bevy-react's own context records another API that nothing here draws.
 //
 // The handle bevy-react gives a ref keeps no props, so a canvas's width and height (its bitmap's size, 300 x 150 unset,
 // as a browser has it) are read from the ops the bridge sends, each batch passing the host's op_flush as JSON; setting
@@ -9,7 +9,7 @@
 //
 // The context asks its host for what JS can't know (layout-reads LR6): measureText is shaped in the page's fonts and
 // getImageData reads back what was drawn, through @raea/ui's wire's synchronous call, which the composition answers
-// with raea-runtime-canvas's natives. A canvas no page shows (OffscreenCanvas, and LR7's
+// with raea_runtime_calls::canvas's natives. A canvas no page shows (OffscreenCanvas, and LR7's
 // document.createElement("canvas")) has the same context, drawing into a list of its own.
 
 import { native } from "@raea/app/native";
@@ -51,7 +51,7 @@ function send(id: number, props: Record<string, unknown>): void {
   HOST.op_flush(JSON.stringify([{ op: "update", id, kind: "canvas", props }]), false);
 }
 
-/** The host calls the context makes, answered by the composition's natives (raea-runtime-canvas); any other answers
+/** The host calls the context makes, answered by the composition's natives (raea_runtime_calls::canvas); any other answers
  *  nothing, as where there's no host. */
 const CALLS = new Set(["canvas.measure", "canvas.advances", "canvas.read"]);
 function hostCalls(): void {

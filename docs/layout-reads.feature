@@ -102,7 +102,7 @@ Feature: Layout reads: a composition measures its text and layout as Chrome does
         - Each runtime has its own ask (engine/runtime/react/src/layout.rs: a LayoutAsk resource in its App, the same Arc
           on its JS thread). One process runs several runtimes: a render's 3D-rows pre-pass, and a bake's workers
           on threads. A shared ask would let one runtime's page answer another's read.
-        - The answer is raea-sys-page's snapshot, the one an app page's DOM already reads (engine/runtime/dom now uses
+        - The answer is raea-sys-page's snapshot, the one an app page's DOM already reads (engine/runtime/blitz/src/dom now uses
           it too). With offsets it adds `o`, from blitz-dom's offset_rect and offsetParent: offsetLeft, offsetTop,
           offsetWidth, offsetHeight, the offsetParent's React id, and whether the element is a non-atomic inline.
         - The render and export answer from their frame's page: the still loop, the 3D loop and the fed render.
@@ -162,7 +162,7 @@ Feature: Layout reads: a composition measures its text and layout as Chrome does
           wait_flush, the JS idle), 20 to 120 s and "made no progress" on 0.1.5. It came by chance, when a read
           landed while frames were queued, so long renders with more runtimes hit it more often.
         - The read is answered only when nothing is queued (raea-runtime-react's queued); until then the loop takes
-          a commit a pass and checks the marker. Settling's gone and nudge (raea-runtime-shared stall.rs) are the
+          a commit a pass and checks the marker. Settling's gone and nudge (raea_runtime_react::shared stall.rs) are the
           watchdog.
         - engine/runtime/bake/tests/reads.rs: a hand-written bundle steps frames 0 to 3 and reads after the last, all
           queued before settle looks. Before: "made no progress on frame 0 for 5 s, its marker at frame 3 (done 3)".
@@ -204,7 +204,7 @@ Feature: Layout reads: a composition measures its text and layout as Chrome does
         - tools/bench/layout-reads/probes/geometry.tsx prints every read as words, and they match Chrome's: offset, client
           and border of a padded, bordered box; the bounds of a rotated box; the offsets and offsetParent of a box
           inside it; a span's offsets with client 0; and a scroller's scroll sizes.
-        - The bundle crate was at its 2000-line limit: the stylesheet url() rewriter moved to raea-runtime-cssurls.
+        - The bundle crate was at its 2000-line limit: the stylesheet url() rewriter moved to a crate of its own (since crates have no limit, back in the bundle as raea_runtime_bundle::cssurls).
 
     @done
     Scenario: LR4. The tree on refs
@@ -262,11 +262,11 @@ Feature: Layout reads: a composition measures its text and layout as Chrome does
         putImageData)
       And with the same font, the width is within 0.5 px of Chrome's
       And 11-12, built:
-        - engine/systems/canvas measure.rs: measureText is the text shaped by usvg as the canvas draws it (canvas.measure),
+        - engine/systems/page/src/canvas measure.rs: measureText is the text shaped by usvg as the canvas draws it (canvas.measure),
           its advance and font box usvg's layout box, its ink the glyphs' outlines. getImageData draws the context's
           list on a bitmap of its own and reads it back (canvas.read); putImageData writes its pixels as they are.
-          raea-runtime-canvas serves them as natives, reached through @raea/ui's wire (canvas2d.ts __ui_sync).
-        - raea's bundled faces (Inter and the rest) now reach usvg's font database too (engine/systems/fonts), so a canvas
+          raea_runtime_calls::canvas serves them as natives, reached through @raea/ui's wire (canvas2d.ts __ui_sync).
+        - raea's bundled faces (Inter and the rest) now reach usvg's font database too (engine/systems/page/src/fonts), so a canvas
           measures and draws in them, not a fallback: the probe's width had been 314.6 against Chrome's 368.8.
         - probes/measure.tsx matches Chrome: the width exactly, ink and font box within 0.8 px, the pixels read back
           equal. orb-swarm (putImageData) passes.

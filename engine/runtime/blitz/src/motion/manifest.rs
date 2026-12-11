@@ -6,7 +6,7 @@ impl BlitzPage {
     /// The render manifest's videos and text, as laid out (raea check's clipped, safe-area and reading rules read it):
     /// each shown element with a `data-raea-src` (a video: its source, time and box), and each element's own words
     /// (its text children's, inline elements' words going to the nearest element up with a box) with that box, its
-    /// opacity, colour, size, weight and alignment as computed. In document order, as raea-runtime-js's page gave them.
+    /// opacity, colour, size, weight and alignment as computed. In document order, as raea_page::js's page gave them.
     /// And the page's pictures (picture()): what fills the frame besides its words and videos.
     pub fn manifest(&mut self) -> (Vec<serde_json::Value>, Vec<serde_json::Value>, Vec<serde_json::Value>) {
         use serde_json::json;
@@ -223,7 +223,7 @@ impl BlitzPage {
             if in_caption(doc, owner) {
                 t["caption"] = json!(true);
             }
-            // words meant to sit on a 3D part (raea-sys-stage's type-over-part leaves them be, SG11)
+            // words meant to sit on a 3D part (raea_sys_faults::stage's type-over-part leaves them be, SG11)
             if up(doc, owner, |node| node.attr(LocalName::from("data-allow-overlap")).is_some()) {
                 t["allowOverlap"] = json!(true);
             }
@@ -239,7 +239,7 @@ impl BlitzPage {
 }
 
 /// A picture smaller than this share of the frame is left out of the manifest: an icon or a rule fills none of it
-/// that a check counts (raea-sys-stage's coverage is a grid of 3% cells), and a page can hold hundreds.
+/// that a check counts (raea_sys_faults::stage's coverage is a grid of 3% cells), and a page can hold hundreds.
 const PICTURE_LEAST: f64 = 0.0025;
 
 /// What an element paints over the frame besides words: "img" (an <img>), "background" (a CSS background image), or

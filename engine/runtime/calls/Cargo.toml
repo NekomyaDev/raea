@@ -24,7 +24,8 @@ raea-io-media = { path = "../../io/media", default-features = false, features = 
 raea-io-net = { path = "../../io/net" }
 raea-sys-mix = { path = "../../systems/mix" }
 raea-sys-grab = { path = "../../../integrations/character/crates/grab" }
-raea-sys-fonts = { path = "../../systems/fonts" }
+# the page's faces (fonts), and the canvas's replay, its text shaping and its read-back (canvas)
+raea-sys-page = { path = "../../systems/page" }
 raea-sys-ml = { path = "../../systems/ml", optional = true }
 raea-sys-speech = { path = "../../systems/speech", optional = true }
 manifold-rust = "0.16.0"
@@ -32,6 +33,15 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "hdr"] }
 serde_json = "1"
 parley = { version = "=0.12.0", default-features = false, features = ["std", "system"] }
+# the composition's asset store, where the frames are kept
+raea-io-assets = { path = "../../io/assets" }
+# the bake's progress while another engine draws the frames
+raea-sys-bake = { path = "../../systems/bake" }
+# matchmove's clip and its solve run beside the composition's bundle (track.rs)
+dunce = "1"
+raea-runtime-bundle = { path = "../bundle" }
+# the page's font database (every face the composition loaded), which a canvas draws its text in
+blitz-dom = { version = "=0.3.0-beta.4", default-features = false, features = ["svg"] }
 
 # Core ML on Apple only: ort has no prebuilt runtime with it elsewhere (the link fails)
 [target.'cfg(target_vendor = "apple")'.dependencies]

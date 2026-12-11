@@ -49,7 +49,7 @@ pub fn view(app: &mut App, image: vello::peniko::ImageData, texture: Option<wgpu
 
 /// A texture an element shows (`view_at`): its box from `origin` at the placeholder's size, and whether it's a
 /// camera's picture, premultiplied in its stored values, made straight on the way as raea's render makes its layered
-/// 3D (B5: as raea-runtime-js's page does, its `place_premultiplied`).
+/// 3D (B5: as raea_page::js's page does, its `place_premultiplied`).
 pub struct Placed {
     pub texture: wgpu::Texture,
     pub origin: (u32, u32),
@@ -155,7 +155,7 @@ pub fn draw(mut scenes: ResMut<Scenes>, mut vello: ResMut<Vello>, device: Res<Re
         // (fonts.rs coregraphics_tops), as Chrome on macOS draws it; RAEA_PAGE_CG_YMAP=0 draws them unhinted
         #[cfg(target_vendor = "apple")]
         if std::env::var("RAEA_PAGE_CG_YMAP").as_deref() != Ok("0") {
-            vello::low_level::vello_encoding::set_glyph_tops(raea_sys_fonts::coregraphics_tops);
+            vello::low_level::vello_encoding::set_glyph_tops(crate::fonts::coregraphics_tops);
         }
         // the image atlas (each filtered element is an image in it) as large as the device can make, not Vello's 8192
         vello::low_level::vello_encoding::set_max_atlas_size(device.limits().max_texture_dimension_2d);

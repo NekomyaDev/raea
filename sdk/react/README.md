@@ -13,8 +13,8 @@ V8 inside Bevy; each frame's tree is read back and lowered to [`raea-render`](..
 - `js/`: the JavaScript side of the bridge (bundles are made by raea-bundle's library: Rolldown, in process).
 - `tools/bench/`: example games (`games/`), a render-vs-play corpus (`corpus/`), timeline checks and a playtest prototype.
 
-Build with `cargo build --release -p raea-cli` from the repository root. Depends on [`engine/runtime/js/`](../../engine/runtime/js),
-[`engine/runtime/render/`](../../engine/runtime/render), [`engine/io/media/`](../../engine/io/media), [`engine/runtime/native/`](../../engine/runtime/native), [`engine/runtime/modules/`](../../engine/runtime/modules), and optionally
+Build with `cargo build --release -p raea-cli` from the repository root. Depends on [`engine/runtime/blitz/src/js/`](../../engine/runtime/blitz/src/js),
+[`engine/runtime/render/`](../../engine/runtime/render), [`engine/io/media/`](../../engine/io/media), [`engine/runtime/native/`](../../engine/runtime/native), [`engine/runtime/native/src/modules/`](../../engine/runtime/native/src/modules), and optionally
 the sandbox's `wsx`.
 
 Status: in use; the main way to render with raea.

@@ -39,14 +39,14 @@ Feature: Render memory: a realistic set renders well under 16 GB
   Scenario: RM1. Meshes and maps on the GPU only, once nothing on the CPU reads them
     Then a mesh raea builds (engine/systems/mesh, its indexed buffers, meshseq) and a material's maps (engine/systems/material maps.rs)
       keep no main-world copy after they are uploaded, where nothing in the main world reads them after: their bounds
-      are taken at spawn, and picking, the end checks' clipping, raea-sys-contact, LOD and Solari's traced copy are
+      are taken at spawn, and picking, the end checks' clipping, raea_sys_faults::contact, LOD and Solari's traced copy are
       each checked to read what they need first
     And Solari's traced copy of a mesh is made from the CPU copy before that copy is let go, or the mesh is built in
       Solari's layout from the start so one mesh serves both (engine/runtime/render/raytrace/src/solari.rs traceable)
     And the mem_assets lines show the main world's image bytes near zero once the scene has settled (r109: 19.5 MB,
       9 of 87 images, all of them pictures raea-sys-sampler and the page read back)
     And a mesh raea builds keeps its main-world copy, because main-world systems read meshes after their first frame:
-      picking (engine/runtime/input pick.rs), a render's layers (engine/systems/frame layer.rs), toon hulls (engine/systems/material
+      picking (engine/runtime/blitz/src/input pick.rs), a render's layers (engine/systems/frame layer.rs), toon hulls (engine/systems/material
       toon.rs), the screen's UVs, sprite3d, and the GI lane's emitters and cells (engine/systems/rt). What it keeps is welded
       (RM7): r109's 618 meshes on the CPU hold 198 MB, where the 11-25 build's held 1.38 GB. Solari's traced copy
       (traceable's Copy) is on the GPU only
@@ -156,7 +156,7 @@ Feature: Render memory: a realistic set renders well under 16 GB
 
   @done
   Scenario: RM10. The contact check's solids hold what it reads
-    Given a sequence's parts are checked for clipping as its frames come (raea-sys-contact), every part in view held
+    Given a sequence's parts are checked for clipping as its frames come (raea_sys_faults::contact), every part in view held
       as a solid until the end checks let them go: in r109, 603 MB of depth grids, 368 MB of inside-cell lists and 301
       MB of surface points (the heap's biggest holder mid-render, by malloc stack logging)
     Then a cell's depth is a byte (at most half a grid's side; held at 255 past it), the inside cells are a count

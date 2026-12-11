@@ -21,7 +21,8 @@ pub mod scene;
 /// React's on* props on the entities it makes: Bevy picking's pointer events to their handlers (S2c, B3 H3)
 pub mod pointer;
 /// state React and the World share: useResource, useComponent (docs/blitz-bevy.feature B3 H4)
-pub use raea_runtime_shared::{self as shared, JsState, ReactJs, ReactOutbox, Stepping};
+pub mod shared;
+pub use shared::{JsState, ReactJs, ReactOutbox, Stepping};
 pub use raea_runtime_calls::{self as native, CLI};
 use serde_json::Value;
 
@@ -128,7 +129,7 @@ impl Plugin for ReplayPlugin {
 
 /// Declared animations (motion's <Animate>, raea-animate) sampled at the frame clock once React's commits are in.
 fn add_animate(app: &mut App) {
-    app.add_plugins(raea_sys_animate::AnimatePlugin).add_systems(PreUpdate, animate::sample_animations.after(apply_commits));
+    app.add_plugins(raea_core_animate::animate::AnimatePlugin).add_systems(PreUpdate, animate::sample_animations.after(apply_commits));
 }
 
 /// The tree under React's root as ops that build it from nothing (create, then append, parents first): a baked
@@ -177,7 +178,7 @@ impl Plugin for ReactPlugin {
             .name("raea-runtime-react js".into())
             .spawn(move || {
                 layout::ASK.with(|a| *a.borrow_mut() = Some(js_ask));
-                // V8 (raea-runtime-jsengine), its JIT allowed on a Mac by the entitlement tools/link-jit.sh signs in
+                // V8 (raea_native::jsengine), its JIT allowed on a Mac by the entitlement tools/link-jit.sh signs in
                 js_thread(bundle, tx, out_rx, js_state)
             })
             .expect("the JS thread");
@@ -210,7 +211,7 @@ static FLUSHED: (Mutex<u64>, std::sync::Condvar) = (Mutex::new(0), std::sync::Co
 /// Where a frame's step goes: nanoseconds the JS thread ran (timers, events, microtasks), nanoseconds Bevy spent
 /// applying commits (JSON parse, entities, the page mirror), and bytes of commit JSON sent. Read as deltas per frame.
 pub static JS_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-// the process's JS calls across its runtimes (raea-runtime-shared calls.rs)
+// the process's JS calls across its runtimes (raea_runtime_react::shared calls.rs)
 pub use shared::{js_call_for, js_call_who};
 use shared::{js_call_begins, js_call_ends, js_runtime_starts};
 

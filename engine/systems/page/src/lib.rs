@@ -13,8 +13,8 @@
 //!   `render_to_texture` into the page's texture. That's Vello's non-robust path, which never reads anything back
 //!   (B1f); the texture is `Rgba8Unorm` with `STORAGE_BINDING`, sampled by Bevy as sRGB through a view format.
 //!
-//! Above it: raea-runtime-twins (elements as Bevy entities), raea-runtime-dom (TSX roots on a page),
-//! raea-runtime-input (pointer and keys) and raea-page (a composition's page).
+//! Above it: raea_page::twins (elements as Bevy entities), raea_page::dom (TSX roots on a page),
+//! raea_page::input (pointer and keys) and raea-page (a composition's page).
 
 mod draw;
 mod skipped;
@@ -45,6 +45,12 @@ pub mod ops;
 mod snapshot;
 pub use snapshot::{OFFSET_BODY, OFFSET_NONE, OFFSETS, STRIDE, snapshot, snapshot_by};
 pub mod view3d;
+/// raea's bundled faces in one parley font context, Google Fonts families, and bevy_text's atlases from the same faces
+pub mod fonts;
+/// Bevy images for pages and roots: offscreen targets read back, and image files decoded
+pub mod image;
+/// a canvas element's bitmap, drawn with tiny-skia from its 2D context's display list
+pub mod canvas;
 
 pub use draw::{DRAWS, Placed, view, view_at};
 
@@ -121,7 +127,7 @@ pub fn config(at: Page) -> DocumentConfig {
     config
 }
 
-/// A page's image made, or remade at its pixel size: `Rgba8UnormSrgb`, premultiplied, as raea-runtime-js's page (its
+/// A page's image made, or remade at its pixel size: `Rgba8UnormSrgb`, premultiplied, as raea_page::js's page (its
 /// offscreen target), so whatever draws or reads one page draws or reads the other.
 fn size_images(mut commands: Commands, pages: Query<(Entity, &Page, Option<&PageImage>)>, mut images: ResMut<Assets<Image>>) {
     for (e, page, have) in &pages {
@@ -129,7 +135,7 @@ fn size_images(mut commands: Commands, pages: Query<(Entity, &Page, Option<&Page
         if have.and_then(|h| images.get(&h.0)).is_some_and(|i| i.size() == px) {
             continue;
         }
-        commands.entity(e).insert(PageImage(raea_sys_image::offscreen::target(&mut images, px.x, px.y)));
+        commands.entity(e).insert(PageImage(crate::image::offscreen::target(&mut images, px.x, px.y)));
     }
 }
 
@@ -193,12 +199,12 @@ pub fn resolve(mut docs: NonSendMut<Docs>, pages: Query<(Entity, &Page)>, time: 
         }
         let t0 = std::time::Instant::now();
         doc.resolve(at);
-        // families it names that no face here has, from Google Fonts by name (raea-sys-fonts google.rs), looked for when its
+        // families it names that no face here has, from Google Fonts by name (raea_sys_page::fonts google.rs), looked for when its
         // nodes change: the second resolve below lays its text out in them. Only those raea/text loadFont asked for (or
         // every one with RAEA_PAGE_GOOGLE_FONTS=1): Chrome
         // loads only what a page links, so a family that isn't installed falls back there (ui-parity's p12 cases name
         // Inter, and so does every composition's root through sdk/react)
-        if raea_sys_fonts::google::enabled() && scanned.insert(e, doc.tree().len()) != Some(doc.tree().len()) && raea_sys_fonts::google::load_missing(doc) {
+        if crate::fonts::google::enabled() && scanned.insert(e, doc.tree().len()) != Some(doc.tree().len()) && crate::fonts::google::load_missing(doc) {
             doc.resolve(at);
         }
         // the images that restyle asked for (a background's data URL: FileNet answers at once) wait as messages that
@@ -283,8 +289,8 @@ impl Plugin for PaintPlugin {
         // a character the font list's faces don't have: CoreText's pick after the list's first face, as Chrome takes
         // it (whichever font context the page's documents share: raea-page's or bevy_text's)
         #[cfg(target_vendor = "apple")]
-        parley::set_fallback_hook(raea_sys_fonts::coretext_fallback);
-        parley::set_missing_hook(raea_sys_fonts::missing);
+        parley::set_fallback_hook(crate::fonts::coretext_fallback);
+        parley::set_missing_hook(crate::fonts::missing);
         raea_gpu_device::check::on_settle(skipped::settle);
         providers::defaults(app);
         widgets::install_page_plugins(app);

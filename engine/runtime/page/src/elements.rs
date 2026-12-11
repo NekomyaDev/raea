@@ -198,7 +198,7 @@ pub(crate) fn svg_owned(kind: &str, inside: bool) -> bool {
     inside && matches!(kind, "text" | "image" | "title")
 }
 
-/// A stylesheet's `url()`s that name the composition's files as what raea-runtime-js's @font-face and backgrounds read
+/// A stylesheet's `url()`s that name the composition's files as what raea_page::js's @font-face and backgrounds read
 /// (raea-runtime-bundle's css_file_urls: a file URL on Windows, #28), relative ones from the edit's folder.
 pub(crate) fn media_urls(text: &str, dir: &Path) -> String {
     raea_runtime_react::scene::css_file_urls(text, dir, dir, |_| ())
@@ -223,7 +223,7 @@ pub(crate) fn video_fit(props: Option<&Map<String, Value>>, file: &Path, at: f64
     if !face {
         return Some(VideoFit { at: (0.5, 0.5), to: (0.5, 0.5), scale });
     }
-    match raea_sys_facetrack::track(file) {
+    match crate::facetrack::track(file) {
         Ok(t) => t.eyes_at(at).map(|eyes| VideoFit { at: eyes, to: (0.5, 0.38), scale }),
         Err(e) => {
             REFUSED.with(|c| c.borrow_mut().push(e));
@@ -239,7 +239,7 @@ pub(crate) fn page_props(kind: &str, props: Option<&Map<String, Value>>, dir: &P
     let mut out = Map::new();
     let Some(p) = props else { return out };
     for (k, v) in p {
-        // (a <Sequence>'s data-raea-start kept: its CSS animations run from there, raea-runtime-js's src/anim.rs; a bevy_ui
+        // (a <Sequence>'s data-raea-start kept: its CSS animations run from there, raea_page::js's src/anim.rs; a bevy_ui
         // <Text>'s data-raea-bevy-text kept: Blitz measures its block as bevy_text does, vendor/blitz-dom layout/inline.rs;
         // a sliced ImageNode's data-raea-bevy-slice kept: Blitz scales and tiles its border-image as bevy_ui does,
         // vendor/blitz-paint render/border_image.rs; a GlobalZIndex node's data-raea-bevy-global-z kept: Blitz ranks it in the

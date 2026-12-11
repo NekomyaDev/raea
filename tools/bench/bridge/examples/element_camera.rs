@@ -39,7 +39,7 @@ fn main() {
     .unwrap();
     raea_sys_page::ops::apply(app.world_mut().non_send_mut::<raea_sys_page::Docs>().0.get_mut(&page).unwrap(), &mut nodes, ops);
     // the camera the box shows: its own image, a green clear and a blue cube in the middle
-    let view = raea_sys_image::offscreen::target(&mut app.world_mut().resource_mut::<Assets<Image>>(), 200, 150);
+    let view = raea_sys_page::image::offscreen::target(&mut app.world_mut().resource_mut::<Assets<Image>>(), 200, 150);
     app.world_mut().spawn((Camera3d::default(), Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::srgb(0.0, 1.0, 0.0)), ..default() }, RenderTarget::Image(view.clone().into()), bevy::core_pipeline::tonemapping::Tonemapping::None, Transform::from_xyz(0.0, 0.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y)));
     let cube = app.world_mut().resource_mut::<Assets<Mesh>>().add(Mesh::from(Cuboid::new(1.0, 1.0, 1.0)));
     let blue = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial { base_color: Color::srgb(0.0, 0.0, 1.0), unlit: true, ..default() });
@@ -47,7 +47,7 @@ fn main() {
     let n = raea_sys_page::ops::node(&nodes, 2).unwrap();
     app.world_mut().resource_mut::<raea_sys_page::view3d::ElementImages>().0.insert((page, n), view.clone());
     // the page over the target, on a camera of its own
-    app.world_mut().spawn((Camera2d, Camera { order: 1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, RenderTarget::Image(target.clone().into()), raea_runtime_twins::overlay::PageOverlay { page }));
+    app.world_mut().spawn((Camera2d, Camera { order: 1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() }, RenderTarget::Image(target.clone().into()), raea_page::twins::overlay::PageOverlay { page }));
     // the box's size sets the camera's: its image follows the element's content box
     app.world_mut().resource_mut::<raea_sys_page::view3d::SizedImages>().0.insert((page, n));
     app.finish();
