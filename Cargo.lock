@@ -14860,98 +14860,48 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-page-ax"
-version = "0.1.0"
-dependencies = [
- "accesskit 0.24.1",
- "bevy",
- "blitz-dom",
- "raea-runtime-dom",
- "raea-sys-a11y",
- "raea-sys-page",
- "serde_json",
- "stylo",
-]
-
-[[package]]
 name = "raea-page-host"
 version = "0.1.0"
 dependencies = [
+ "accesskit 0.24.1",
  "base64 0.22.1",
  "bevy",
  "blitz-dom",
  "blitz-html",
  "blitz-traits",
+ "block2 0.6.2",
  "image",
  "keyboard-types",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raea-gpu-device",
  "raea-io-home",
  "raea-io-media",
  "raea-io-net",
  "raea-io-os",
  "raea-io-trace",
  "raea-page",
- "raea-page-ax",
- "raea-page-sound",
- "raea-page-stage",
- "raea-page-window",
  "raea-rune-slots",
+ "raea-runtime-bake",
  "raea-runtime-dom",
  "raea-runtime-input",
  "raea-runtime-js",
- "raea-runtime-plugins",
- "raea-runtime-view",
- "raea-sys-fonts",
- "raea-sys-page",
- "serde_json",
- "tiny_http",
-]
-
-[[package]]
-name = "raea-page-sound"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "raea-runtime-js",
- "raea-sys-mix",
- "serde_json",
-]
-
-[[package]]
-name = "raea-page-stage"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "blitz-dom",
- "raea-gpu-device",
- "raea-io-home",
- "raea-io-trace",
- "raea-runtime-bake",
- "raea-runtime-dom",
- "raea-runtime-js",
  "raea-runtime-live",
+ "raea-runtime-plugins",
  "raea-runtime-react",
  "raea-runtime-sound",
+ "raea-runtime-view",
+ "raea-sys-a11y",
+ "raea-sys-fonts",
+ "raea-sys-mix",
  "raea-sys-page",
  "raea-sys-tweak",
- "serde_json",
- "wgpu",
-]
-
-[[package]]
-name = "raea-page-window"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "blitz-traits",
- "block2 0.6.2",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "raea-io-os",
- "raea-runtime-js",
- "raea-sys-page",
  "raw-window-handle",
  "serde_json",
+ "stylo",
+ "tiny_http",
+ "wgpu",
  "windows 0.62.2",
 ]
 
@@ -15093,25 +15043,11 @@ dependencies = [
  "raea-io-net",
  "raea-io-os",
  "raea-rune-bevy",
- "raea-rune-js",
- "raea-rune-look",
- "raea-rune-media",
  "raea-rune-page",
  "raea-runtime-bundle-lib",
+ "raea-runtime-jsengine",
  "rune",
  "serde",
- "serde_json",
-]
-
-[[package]]
-name = "raea-rune-js"
-version = "0.1.0"
-dependencies = [
- "raea-core-wire",
- "raea-io-net",
- "raea-io-os",
- "raea-rune-page",
- "raea-runtime-jsengine",
  "serde_json",
 ]
 
@@ -15124,36 +15060,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-rune-look"
-version = "0.1.0"
-dependencies = [
- "raea-rune-page",
- "rune",
- "serde_json",
-]
-
-[[package]]
-name = "raea-rune-media"
-version = "0.1.0"
-dependencies = [
- "raea-io-net",
- "raea-rune-style",
- "rune",
- "serde_json",
- "ttf-parser",
- "wuff",
-]
-
-[[package]]
 name = "raea-rune-page"
 version = "0.1.0"
 dependencies = [
  "raea-core-wire",
- "raea-rune-media",
- "raea-rune-style",
+ "raea-io-net",
  "rune",
  "rune-kit",
  "serde_json",
+ "ttf-parser",
+ "wuff",
 ]
 
 [[package]]
@@ -15165,19 +15081,10 @@ dependencies = [
  "raea-core-wire",
  "raea-rune-bevy",
  "raea-rune-layer",
- "raea-rune-media",
  "raea-rune-page",
  "raea-runtime-dom",
  "raea-runtime-twins",
  "raea-sys-page",
- "rune",
- "serde_json",
-]
-
-[[package]]
-name = "raea-rune-style"
-version = "0.1.0"
-dependencies = [
  "rune",
  "serde_json",
 ]
@@ -15297,28 +15204,14 @@ dependencies = [
  "raea-core-wire",
  "raea-io-net",
  "raea-io-trace",
- "raea-runtime-dom-media",
  "raea-runtime-js",
  "raea-runtime-twins",
  "raea-sys-canvas",
+ "raea-sys-image",
  "raea-sys-page",
  "serde_json",
  "stylo",
  "url",
-]
-
-[[package]]
-name = "raea-runtime-dom-media"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "blitz-dom",
- "raea-io-net",
- "raea-io-trace",
- "raea-runtime-js",
- "raea-sys-image",
- "raea-sys-page",
- "serde_json",
  "vello",
 ]
 
@@ -15657,20 +15550,9 @@ dependencies = [
  "raea-core-scene",
  "raea-runtime-kinds",
  "raea-runtime-look",
- "raea-runtime-scene2d",
  "raea-sys-frame",
  "raea-sys-layers",
  "raea-sys-procmat",
- "serde_json",
-]
-
-[[package]]
-name = "raea-runtime-scene2d"
-version = "0.1.0"
-dependencies = [
- "raea-core-program",
- "raea-core-scene",
- "raea-runtime-look",
  "serde_json",
 ]
 
