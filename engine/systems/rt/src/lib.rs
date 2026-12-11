@@ -155,7 +155,7 @@ fn gather(
         sun.0 = t.back().as_vec3();
     }
     spent(0, t0);
-    if std::env::var_os("RAEA_RT_DEBUG").is_some() {
+    if debugging() {
         let all: Vec<_> = lights.iter().map(|(l, t)| (l.shadow_maps_enabled, t.back().as_vec3())).collect();
         let skipped = meshes.iter().filter(|(_, _, v, m, _)| v.get() && m.and_then(|m| mats.get(&m.0)).is_some_and(see_through)).count();
         eprintln!("raea rt: directional lights (shadows, to light) {all:?}; see-through skipped {skipped}; hidden {}", meshes.iter().filter(|(_, _, v, _, _)| !v.get()).count());
@@ -192,7 +192,7 @@ fn build_blas(
     wanted.dedup();
     let mut made = Vec::new();
     for id in wanted {
-        let debug = std::env::var_os("RAEA_RT_DEBUG").is_some();
+        let debug = debugging();
         let Some(mesh) = meshes.get(id) else {
             if debug { eprintln!("raea rt: {id:?} has no RenderMesh") }
             continue;
@@ -223,6 +223,9 @@ fn build_blas(
             BlasGeometrySizeDescriptors::Triangles { descriptors: vec![size.clone()] },
         );
         blases.0.insert(id, blas);
+        if debug {
+            eprintln!("raea rt: blas {id:?}: vertices {:?} of a {}-byte buffer, stride {}, indices {:?}", v.range, v.buffer.size(), mesh.layout.0.layout().array_stride, ix.as_ref().map(|(ix, f)| (ix.range.clone(), *f)));
+        }
         made.push((id, v, ix, size, mesh.layout.0.layout().array_stride));
     }
     if made.is_empty() {
@@ -244,14 +247,40 @@ fn build_blas(
             }]),
         })
         .collect();
-    let mut enc = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("raea rt blas") });
-    enc.build_acceleration_structures(&entries, &[]);
-    queue.submit([enc.finish()]);
+    // one BLAS a submission, each waited for: built together in one encoder on Metal (whose builds share one scratch
+    // buffer, wgpu's barriers between them doing nothing there), some came out wrong, a different few each process,
+    // and the meshes on them lit nothing in the cache. BLASes are built once a mesh, so the wait costs a load, not a frame
+    for entry in entries {
+        let mut enc = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("raea rt blas") });
+        enc.build_acceleration_structures(std::iter::once(&entry), &[]);
+        queue.submit([enc.finish()]);
+        if let Err(e) = device.wgpu_device().poll(wgpu::PollType::wait_indefinitely()) {
+            eprintln!("raea rt: waiting for a BLAS build failed: {e}");
+        }
+    }
     blases.1 += 1;
     spent(2, t0);
 }
 
 /// The TLAS: every instance whose mesh has a BLAS. One is kept (LT3): built again only when an instance came, went,
+/// Whether RAEA_RT_DEBUG is set: the one place raea rt reads it
+fn debugging() -> bool {
+    std::env::var_os("RAEA_RT_DEBUG").is_some()
+}
+
+/// What a GI or ray pass did or why it skipped a frame, once a distinct line, under RAEA_RT_DEBUG
+pub fn debug_once(what: &str) {
+    static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    if !debugging() {
+        return;
+    }
+    let mut said = SAID.lock().unwrap();
+    if !said.iter().any(|s| s == what) {
+        said.push(what.to_string());
+        eprintln!("raea rt debug: {what}");
+    }
+}
+
 /// moved or changed its mask, so a still scene costs a comparison a frame; made anew only when it runs out of room,
 /// with half as much again to spare. Each instance's custom index is its place in the list, where LT4's record table
 /// will keep what a hit on it sees.
@@ -268,7 +297,7 @@ fn build_tlas(mut commands: Commands, instances: Option<Res<Instances>>, blases:
     }
     let now: Vec<(AssetId<Mesh>, [f32; 12], u8)> = with.iter().map(|(id, m, mask, _)| (*id, m.transpose().to_cols_array()[..12].try_into().unwrap(), *mask)).collect();
     let recs: Vec<records::Record> = with.iter().map(|(.., r)| *r).collect();
-    if std::env::var_os("RAEA_RT_DEBUG").is_some() {
+    if debugging() {
         for (id, ..) in without {
             eprintln!("raea rt: no BLAS for {id:?}");
         }
@@ -313,8 +342,11 @@ fn build_tlas(mut commands: Commands, instances: Option<Res<Instances>>, blases:
     spent(1, t0);
     TLAS_BUILT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     TLAS_BUILT[1].store(now.len() as u64, std::sync::atomic::Ordering::Relaxed);
-    if std::env::var_os("RAEA_RT_DEBUG").is_some() {
+    if debugging() {
         eprintln!("raea rt: {} instances, {} with a BLAS ({} BLAS)", instances.0.len(), now.len(), blases.0.len());
+        for (i, ((id, t, mask), r)) in now.iter().zip(&held.records).enumerate() {
+            eprintln!("raea rt: instance {i}: {id:?} mask {mask} at ({:.2}, {:.2}, {:.2}) record {:?}", t[3], t[7], t[11], r);
+        }
     }
     held.instances = now;
     held.batches = blases.1;

@@ -5,7 +5,7 @@
 // by the sun through one shadow ray and the sky's diffuse light, unshadowed. Each probe keeps a running mean of its
 // ambient cube (the light arriving along +-x, +-y, +-z) and writes it into Bevy's irradiance volume, which every
 // standard material samples in place of its environment's diffuse light. `learn` and `blend` are the cache's update.
-import raea_sys_rt::cache::{read, rand, hash, radiance, cells, deltas, life, live, count, learned, sunlit, upkeep, LIFE};
+import raea_sys_rt::cache::{read, rand, hash, radiance, cells, deltas, life, live, count, learned, sunlit, lamplit, open, upkeep, LIFE, OPEN_FRAMES};
 
 enable wgpu_ray_query;
 
@@ -22,6 +22,8 @@ struct Params {
     sun: vec4<f32>,
     /// the turn into the sky cubemap's frame (a quaternion)
     sky_turn: vec4<f32>,
+    /// how many of `lamps` are real (x)
+    lamps: vec4<u32>,
 }
 
 @group(0) @binding(0) var<uniform> p: Params;
@@ -42,6 +44,14 @@ struct Record {
     emission: vec4<f32>,
 }
 @group(0) @binding(8) var<storage, read> records: array<Record>;
+// the point and spot lights (gi.rs Lamp): where each is and its range; its intensity (candela) times its colour, and a
+// spot's inner cone's cosine; where a spot aims and its outer cone's cosine (-2 for a point light)
+struct Lamp {
+    at: vec4<f32>,
+    light: vec4<f32>,
+    aim: vec4<f32>,
+}
+@group(0) @binding(9) var<storage, read> lamps: array<Lamp>;
 
 const PI = 3.14159265;
 const RAYS = 64u;
@@ -115,12 +125,74 @@ fn first_hit(o: vec3<f32>, d: vec3<f32>) -> Hit {
     }
     return Hit(h.t, h.instance_custom_data);
 }
+// The surface's normal where a ray from o along d hit at t, facing back along the ray: the plane through that hit and
+// the hits of two rays beside it, parallel and a few millimetres off (a ray query has no triangle's normal, and no
+// vertices to make one). Where a ray beside it misses, or lands much further than the slope a surface could have
+// (an edge, two surfaces), it is the ray's own way back, as it was before (LT4). A cell keyed and lit by that way back
+// stood on a plane across the ray, not on the surface: a floor met at a grazing angle had its cells jittered into
+// the floor, where they saw neither the sun nor the room (the sunroom's gi lit by nothing but the sun).
+fn hit_normal(o: vec3<f32>, d: vec3<f32>, t: f32) -> vec3<f32> {
+    let back = -d;
+    let u = normalize(cross(d, select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(d.x) > 0.9)));
+    let v = cross(d, u);
+    let e = max(0.002, 0.002 * t);
+    let a = first_hit(o + u * e, d);
+    let b = first_hit(o + v * e, d);
+    if (a.t < 0.0 || b.t < 0.0 || abs(a.t - t) > 30.0 * e || abs(b.t - t) > 30.0 * e) {
+        return back;
+    }
+    let p0 = o + d * t;
+    let c = cross(o + u * e + d * a.t - p0, o + v * e + d * b.t - p0);
+    if (dot(c, c) < 1e-14) {
+        return back;
+    }
+    let n = normalize(c);
+    return select(n, -n, dot(n, back) < 0.0);
+}
+
 // whether a point sees the sun: only what casts shadows stops it (lib.rs's CASTS), as the shadow maps have it
 fn sees_sun(o: vec3<f32>, d: vec3<f32>) -> bool {
     var rq: ray_query;
     rayQueryInitialize(&rq, tlas, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, CASTS, 0.01, 10000.0, o, d));
     rayQueryProceed(&rq);
     return rayQueryGetCommittedIntersection(&rq).kind == RAY_QUERY_INTERSECTION_NONE;
+}
+
+// whether a point sees another `reach` away along d: only what casts shadows stops it
+fn sees(o: vec3<f32>, d: vec3<f32>, reach: f32) -> bool {
+    var rq: ray_query;
+    rayQueryInitialize(&rq, tlas, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, CASTS, 0.01, reach, o, d));
+    rayQueryProceed(&rq);
+    return rayQueryGetCommittedIntersection(&rq).kind == RAY_QUERY_INTERSECTION_NONE;
+}
+
+// The light one lamp, picked at random, sends to a surface at o facing n (irradiance, lux), over the chance of picking
+// it: Bevy's falloff (the inverse square, windowed to the lamp's range) and a spot's cone, as raster lights it, and
+// one shadow ray. None when there are no lamps.
+fn lamp_light(o: vec3<f32>, n: vec3<f32>, seed: ptr<function, u32>) -> vec3<f32> {
+    let count = p.lamps.x;
+    if (count == 0u) {
+        return vec3(0.0);
+    }
+    let l = lamps[min(u32(rand(seed) * f32(count)), count - 1u)];
+    let to = l.at.xyz - o;
+    let d2 = max(dot(to, to), 1e-4);
+    let dir = to * inverseSqrt(d2);
+    let ndl = dot(n, dir);
+    if (ndl <= 0.0) {
+        return vec3(0.0);
+    }
+    let window = saturate(1.0 - pow(d2 / (l.at.w * l.at.w), 2.0));
+    var e = l.light.rgb * window * window / d2 * ndl;
+    if (l.aim.w > -1.5) {
+        let scale = 1.0 / max(l.light.w - l.aim.w, 1e-4);
+        let cone = saturate(dot(-dir, l.aim.xyz) * scale - l.aim.w * scale);
+        e *= cone * cone;
+    }
+    if (dot(e, e) <= 0.0 || !sees(o, dir, sqrt(d2) - 0.02)) {
+        return vec3(0.0);
+    }
+    return e * f32(count);
 }
 
 // a world direction in the sky cubemap's frame, as Bevy's environment_map.wesl turns it (cubemaps are left-handed)
@@ -147,7 +219,7 @@ fn sky_irradiance(n: vec3<f32>) -> vec3<f32> {
 // new, the sun through one shadow ray and the sky's diffuse light, unshadowed (LT2's stand-in).
 fn irradiance_at(hit: vec3<f32>, n: vec3<f32>, keep: u32, seed: ptr<function, u32>) -> vec3<f32> {
     let cached = read(hit, n, keep, seed);
-    if (cached.a > 0.0) {
+    if (cached.a > 0.0 && finite(cached.rgb)) {
         return cached.rgb;
     }
     let ndl = dot(n, p.sun_dir.xyz);
@@ -165,6 +237,12 @@ fn cosine(n: vec3<f32>, seed: ptr<function, u32>) -> vec3<f32> {
     let t = normalize(cross(n, select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(n.x) > 0.9)));
     let b = cross(n, t);
     return normalize(t * (r * cos(a)) + b * (r * sin(a)) + n * sqrt(max(1.0 - r * r, 0.0)));
+}
+
+// whether every component is a number (not NaN or infinite): its exponent bits not all set. One NaN taken into a cell
+// never leaves its mean and spreads through every bounce that reads it, and the screen draws it black
+fn finite(v: vec3<f32>) -> bool {
+    return all((bitcast<vec3<u32>>(v) & vec3(0x7f800000u)) != vec3(0x7f800000u));
 }
 
 fn luma(c: vec3<f32>) -> f32 {
@@ -206,7 +284,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
             let hit = at + d * h.t;
             var seed = hash(p.run.z * 7919u + round * 104729u + probe * RAYS + li);
             let r = records[h.rec];
-            l = r.albedo.rgb / PI * irradiance_at(hit, -d, LIFE, &seed) + r.emission.rgb;
+            l = r.albedo.rgb / PI * irradiance_at(hit, hit_normal(at, d, h.t), LIFE, &seed) + r.emission.rgb;
         }
         light[li] = l;
         dirs[li] = d;
@@ -276,8 +354,17 @@ fn learn(@builtin(global_invocation_id) id: vec3<u32>) {
         e = p.sun.xyz * ndl;
         seen = 1.0;
     }
+    // the lamps' light, its own mean too (`lamplit`), so a pixel whose raster draws the lamps can take it out
+    let lamp = lamp_light(o, n, &seed);
+    e += lamp;
+    let kept = select(1.0 / min(radiance[cell].a + 1.0, upkeep.size.z), 1.0, upkeep.run.z == 1u);
+    lamplit[cell] = vec4(mix(lamplit[cell].rgb, lamp, kept), 0.0);
     let d = cosine(n, &seed);
     let h = first_hit(o, d);
+    // whether it reached the sky, into the cell's openness (its own count, so it outlasts the light's mean)
+    let was = select(open[cell], vec2(0.0), upkeep.run.z == 1u);
+    let frames = min(was.y + 1.0, OPEN_FRAMES);
+    open[cell] = vec2(mix(was.x, select(0.0, 1.0, h.t < 0.0), 1.0 / frames), frames);
     if (h.t < 0.0) {
         // a cosine sample's irradiance: pi times the radiance it sees
         e += PI * sky_radiance(d);
@@ -285,10 +372,10 @@ fn learn(@builtin(global_invocation_id) id: vec3<u32>) {
         // what the surface met sends back, its albedo of the light the cell met there has learned (that cell lives as
         // long as the one reading it), and its own light
         let r = records[h.rec];
-        e += r.albedo.rgb * irradiance_at(o + d * h.t, -d, atomicLoad(&life[cell]), &seed) + PI * r.emission.rgb;
+        e += r.albedo.rgb * irradiance_at(o + d * h.t, hit_normal(o, d, h.t), atomicLoad(&life[cell]), &seed) + PI * r.emission.rgb;
     }
     // the light (rgb) and whether the sun was seen (a)
-    learned[id.x] = vec4(e, seen);
+    learned[id.x] = vec4(select(vec3(0.0), e, finite(e)), seen);
 }
 
 // Each cell that learned this frame takes its new light into its mean: up to upkeep.size.z frames, fewer while its

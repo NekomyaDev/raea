@@ -2,10 +2,11 @@
 // probes around it (probes.wesl, filtered), each weighed by how near the pixel lies to it on the screen, how alike their normals
 // are and how near the pixel is to the probe's plane, so light doesn't cross an edge. Where no probe is on the pixel's
 // surface (a thing smaller than a probe's tile), the world cache is read at the pixel's own surface with the sun's
-// share taken out (raster draws the sun, its shadows with it). Written as the irradiance volume's light is (irradiance
-// over pi), and 1 in alpha where there was light to take; 0 where the pixel is sky, outside the view, or its cell is
-// new, so the main pass draws Bevy's own light there.
-import raea_sys_rt::cache::{find, hash, radiance, cells, sunlit, LIFE, NONE};
+// and the lamps' shares taken out (raster draws them, their shadows with them). Written as the irradiance volume's light is (irradiance
+// over pi), and in alpha 1 plus how open the pixel's surface is to the sky (its cell's `open`, cache.wesl; 1 where its
+// cell is new), which scales the environment map's specular; 0 where the pixel is sky, outside the view, or its cell
+// is new, so the main pass draws Bevy's own light there.
+import raea_sys_rt::cache::{find, hash, radiance, cells, sunlit, lamplit, open, LIFE, NONE};
 import raea_sys_gi::frame::{surface, view, soft, out_tex, p, TILE};
 
 const PI: f32 = 3.14159265;
@@ -24,13 +25,36 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let at = s.at.xyz;
     let n = s.n;
+    var seed = hash(id.x * 1973u + id.y * 9277u + p.run.x);
+    let c = find(at + n * 0.02, n, LIFE, &seed);
+    // how open the surface is to the sky: the mean, over the cells about it, of the share of their bounce rays that
+    // reached the sky (a cell is fixed in the world and keeps its means, where a screen probe loses its history at an
+    // edge and its openness boiled). The same four cells each frame, the seed the pixel's own and not the frame's: read
+    // through a jitter that changed every frame, a pixel took a different cell's openness each frame, and the bright
+    // specular it scales boiled at the trailer room's desk (worst square 8.6%)
+    var vis = 1.0;
+    if (p.sun_dir.w > 0.5) {
+        var still = hash(id.x * 7907u + id.y * 3571u);
+        var sum = 0.0;
+        var found = 0.0;
+        for (var k = 0; k < 4; k++) {
+            let o = find(at + n * 0.02, n, LIFE, &still);
+            if (o != NONE && open[o].y > 0.0) {
+                sum += open[o].x;
+                found += 1.0;
+            }
+        }
+        if (found > 0.0) {
+            vis = sum / found;
+        }
+    }
     let reach = 0.05 + 0.02 * length(at - view.world_position);
     let tiles = vec2<i32>(p.run.yz);
     // where the pixel lies between the middles of the tiles around it
     let g = (vec2<f32>(id.xy) + 0.5) / f32(TILE) - 0.5;
     let i0 = vec2<i32>(floor(g));
     let f = g - floor(g);
-    var sum = vec3(0.0);
+    var sum = vec4(0.0);
     var weight = 0.0;
     var best = 0.0;
     for (var k = 0; k < 4; k++) {
@@ -44,16 +68,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let same = pow(max(dot(q.n.xyz, n), 0.0), 8.0) * exp(-abs(dot(q.n.xyz, at - q.at.xyz)) / reach);
         // a little of each probe whatever the distance, so one on another surface can be stood in for by its neighbour
         let w = (b + 0.02) * same;
-        sum += q.e.rgb * w;
+        sum += q.e * w;
         weight += w;
         best = max(best, same);
     }
     if (best > 0.1) {
-        textureStore(out_tex, px, vec4(sum / weight / PI, 1.0));
+        textureStore(out_tex, px, vec4(sum.rgb / weight / PI, 1.0 + vis));
         return;
     }
-    var seed = hash(id.x * 1973u + id.y * 9277u + p.run.x);
-    let c = find(at + n * 0.02, n, LIFE, &seed);
     if (c == NONE) {
         textureStore(out_tex, px, vec4(0.0));
         return;
@@ -65,5 +87,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // the sun as the cell saw it: on its own side, the share of its learning the sun was in view
     let sun = p.sun.xyz * max(dot(cells[c].n.xyz, p.sun_dir.xyz), 0.0) * sunlit[c];
-    textureStore(out_tex, px, vec4(max(r.rgb - sun, vec3(0.0)) / PI, 1.0));
+    // and the point and spot lights' share, as raster draws them too
+    textureStore(out_tex, px, vec4(max(r.rgb - sun - lamplit[c].rgb, vec3(0.0)) / PI, 1.0 + vis));
 }

@@ -131,11 +131,21 @@ fn textures(
     if let Some(c) = clock {
         c.read();
     }
-    let Some(world) = world else { return };
+    let Some(world) = world else {
+        raea_sys_rt::debug_once("gi textures skipped: no world cache yet");
+        return;
+    };
+    if views.is_empty() {
+        raea_sys_rt::debug_once("gi textures: no GiScreen view");
+    }
     kept.0.retain(|e, _| views.contains(*e));
     let (d, l) = (world.sun_dir, world.sun_light);
     for (e, camera, view) in &views {
-        let Some(size) = camera.physical_target_size else { continue };
+        let Some(size) = camera.physical_target_size else {
+            raea_sys_rt::debug_once("gi textures: a view has no target size");
+            continue;
+        };
+        raea_sys_rt::debug_once(&format!("gi textures: view {e} at {size}"));
         let tiles = (size + UVec2::splat(TILE - 1)) / TILE;
         let kept = kept.0.entry(e).or_insert_with(|| probes(&device, tiles));
         if kept.tiles != tiles {
@@ -145,7 +155,12 @@ fn textures(
         let (now, then) = if kept.flip { (kept.a.clone(), kept.b.clone()) } else { (kept.b.clone(), kept.a.clone()) };
         let clip = view.clip_from_world.unwrap_or_else(|| view.clip_from_view * Mat4::from(view.world_from_view.affine().inverse()));
         let then_clip = kept.then_clip.replace(clip);
-        let mut words = vec![d.x.to_bits(), d.y.to_bits(), d.z.to_bits(), 0, l.x.to_bits(), l.y.to_bits(), l.z.to_bits(), 0, frame.0.wrapping_mul(0x9e37_79b9), tiles.x, tiles.y, then_clip.is_some() as u32];
+        // Whether each surface's openness to the sky scales the environment map's specular (screen.wesl), with
+        // RAEA_GI_SPECULAR=open; off by default until it holds steady. Indoors it is most of the accuracy (the trailer room
+        // 4.81 -> 2.94 RMSE against the reference), but the room's glossy desk still boils a little with it (worst square
+        // 4.9%, limit 4.5), as a cell's openness settles over the first frames after the warm-up.
+        let open = raea_sys_rt::gi::switch("RAEA_GI_SPECULAR", "open");
+        let mut words = vec![d.x.to_bits(), d.y.to_bits(), d.z.to_bits(), (open as u32 as f32).to_bits(), l.x.to_bits(), l.y.to_bits(), l.z.to_bits(), 0, frame.0.wrapping_mul(0x9e37_79b9), tiles.x, tiles.y, then_clip.is_some() as u32];
         words.extend(then_clip.unwrap_or(clip).to_cols_array().map(f32::to_bits));
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let screen = cache.get(
@@ -217,7 +232,10 @@ fn draw(
     mut told: Local<bool>,
     mut ctx: RenderContext,
 ) {
-    let (Some(p), Some(world), Some(view_binding)) = (pipeline, world, uniforms.uniforms.binding()) else { return };
+    let (Some(p), Some(world), Some(view_binding)) = (pipeline, world, uniforms.uniforms.binding()) else {
+        raea_sys_rt::debug_once("gi draw skipped: no pipeline, world cache or view uniforms");
+        return;
+    };
     let (prepass, offset, f) = view.into_inner();
     // a pipeline that failed to build says so once: otherwise the frame quietly draws Bevy's own light (11-18: a WGSL
     // reserved word in probes.wesl measured as raster)
@@ -225,8 +243,17 @@ fn draw(
         *told = true;
         eprintln!("raea gi: effect dropped (gi-pipeline): a raea GI shader failed to build (its error is in the log above); the main pass draws Bevy's own light");
     }
-    let (Some(probes), Some(filter), Some(screen)) = (cache.get_compute_pipeline(p.probes), cache.get_compute_pipeline(p.filter), cache.get_compute_pipeline(p.screen)) else { return };
-    let (Some(depth), Some(normal)) = (prepass.depth_only_view(), prepass.normal_view()) else { return };
+    let (Some(probes), Some(filter), Some(screen)) = (cache.get_compute_pipeline(p.probes), cache.get_compute_pipeline(p.filter), cache.get_compute_pipeline(p.screen)) else {
+        raea_sys_rt::debug_once(&format!("gi draw skipped: pipelines {:?} {:?} {:?}", cache.get_compute_pipeline_state(p.probes), cache.get_compute_pipeline_state(p.filter), cache.get_compute_pipeline_state(p.screen)));
+        return;
+    };
+    let (Some(depth), Some(normal)) = (prepass.depth_only_view(), prepass.normal_view()) else {
+        if !*told {
+            *told = true;
+            eprintln!("raea gi: effect dropped (gi-no-prepass): the view has no depth or normal prepass this frame, so the main pass draws Bevy's own light");
+        }
+        return;
+    };
     let group = ctx.render_device().create_bind_group(
         "raea_gi_screen",
         &cache.get_bind_group_layout(&p.layout),
@@ -248,6 +275,7 @@ fn draw(
     pass.dispatch_workgroups(f.probes.div_ceil(64), 1, 1);
     pass.set_pipeline(screen);
     pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+    raea_sys_rt::debug_once(&format!("gi draw ran: {} probes, screen {}x{}", f.probes, size.width, size.height));
     drop(pass);
     if let Some(c) = timed {
         enc.resolve_query_set(&c.set, 0..2, &c.resolve, 0);

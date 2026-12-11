@@ -51,10 +51,40 @@ fn grid_res() -> UVec3 {
     if let [x, y, z] = v[..] { UVec3::new(x, y, z).max(UVec3::ONE) } else { UVec3::new(32, 16, 32) }
 }
 
+/// Whether raea GI's world cache runs (RAEA_GI=1)
+pub fn on() -> bool {
+    switch("RAEA_GI", "1")
+}
+
+/// Whether the environment variable `name` is set to `value` (raea GI's switches)
+pub fn switch(name: &str, value: &str) -> bool {
+    std::env::var(name).is_ok_and(|v| v == value)
+}
+
+/// Whether a render's next drawn frame takes WARM_UPDATES more updates at its clock before it's kept, so the world
+/// cache starts the shot learned: set at load and on a cut (raea-render-raytrace's `cut`). Cold, the trailer room's
+/// glossy desk top darkened over its first 40-90 held frames as the cells learned how open they are to the sky, which
+/// the held check counted as boiling (worst square 7.8%) and still settling.
+#[derive(Resource)]
+pub struct Warm(pub bool);
+const WARM_UPDATES: usize = 64;
+
+/// The updates this draw takes to warm the world cache: WARM_UPDATES once after a load or a cut, else 0
+pub fn take_warm(world: &mut World) -> usize {
+    match world.get_resource_mut::<Warm>() {
+        Some(mut w) if w.0 => {
+            w.0 = false;
+            WARM_UPDATES
+        }
+        _ => 0,
+    }
+}
+
 pub fn install(app: &mut App) {
-    if std::env::var("RAEA_GI").as_deref() != Ok("1") {
+    if !on() {
         return;
     }
+    app.insert_resource(Warm(true));
     bevy::shader::load_shader_library!(app, "cache.wesl");
     bevy::asset::embedded_asset!(app, "compact.wesl");
     // a library too: raea-sys-gi's screen probes trace with its functions (first_hit, irradiance_at, sky_radiance)
@@ -79,7 +109,7 @@ pub fn install(app: &mut App) {
     } else {
         eprintln!("raea gi: effect dropped (gi-not-shown): the probes are traced and timed but light nothing; Bevy's irradiance volume would take a 17th fragment sampler on Metal (RAEA_GI_SHOW=volume tries it)");
     }
-    app.insert_resource(Grid { center: Vec3::ZERO, eye: Vec3::ZERO, spacing, res, voxels, sky: None, sun: Vec4::ZERO, sun_light: Vec3::ZERO })
+    app.insert_resource(Grid { center: Vec3::ZERO, eye: Vec3::ZERO, spacing, res, voxels, sky: None, sun: Vec4::ZERO, sun_light: Vec3::ZERO, lamps: Vec::new() })
         .add_plugins(ExtractResourcePlugin::<Grid>::default())
         .add_systems(PostUpdate, follow.after(bevy::transform::TransformSystems::Propagate));
     let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
@@ -102,13 +132,30 @@ struct Grid {
     sun: Vec4,
     /// the sun's illuminance times its linear colour (lux)
     sun_light: Vec3,
+    /// the point and spot lights, as gi.wesl's `learn` samples them (`Lamp`)
+    lamps: Vec<Lamp>,
 }
+
+/// A point or spot light as the cache's cells are lit by it (gi.wesl Lamp): where it is and its range (Bevy's), its
+/// intensity (candela: its lumens over 4 pi, as Bevy's lights.wesl has it) times its linear colour, and for a spot
+/// where it aims, the cosines of its outer and inner cone (a point light's outer is -2, so all of it is in the cone)
+#[derive(ShaderType, Clone, Copy, Default)]
+pub struct Lamp {
+    at: Vec4,
+    light: Vec4,
+    aim: Vec4,
+}
+
+/// the most lamps the cache samples (the rest are left out, said once)
+const LAMPS: usize = 1024;
 
 /// the volume kept around the active 3D camera, a probe's spacing at a time (a quarter of the grid's height below the
 /// eye, three quarters above: the street and the fronts, not the ground under it); the camera's sky and the sun
 fn follow(
     cams: Query<(&Camera, &GlobalTransform, Option<&EnvironmentMapLight>), With<Camera3d>>,
     lights: Query<(&DirectionalLight, &GlobalTransform)>,
+    points: Query<(&PointLight, &GlobalTransform, &InheritedVisibility)>,
+    spots: Query<(&SpotLight, &GlobalTransform, &InheritedVisibility)>,
     mut volume: Query<&mut Transform, With<IrradianceVolume>>,
     mut grid: ResMut<Grid>,
 ) {
@@ -137,11 +184,30 @@ fn follow(
         .or_else(|| lights.iter().next())
         .map(|(l, t)| (t.back().as_vec3(), Vec3::from_slice(&l.color.to_linear().to_f32_array()[..3]) * l.illuminance))
         .unwrap_or((Vec3::Y, Vec3::ZERO));
+    grid.lamps = lamps(&points, &spots);
     let sun = dir.extend(if sky.is_some() { 1.0 } else { 0.0 });
     if grid.sun != sun || grid.sun_light != light {
         grid.sun = sun;
         grid.sun_light = light;
     }
+}
+
+/// Every lit, visible point and spot light, up to LAMPS
+fn lamps(points: &Query<(&PointLight, &GlobalTransform, &InheritedVisibility)>, spots: &Query<(&SpotLight, &GlobalTransform, &InheritedVisibility)>) -> Vec<Lamp> {
+    let lin = |c: Color, lm: f32| Vec3::from_slice(&c.to_linear().to_f32_array()[..3]) * lm / (4.0 * std::f32::consts::PI);
+    let point = points.iter().map(|(l, t, v)| (v.get() && l.intensity > 0.0, Lamp { at: t.translation().extend(l.range), light: lin(l.color, l.intensity).extend(l.radius), aim: Vec4::new(0.0, 0.0, 0.0, -2.0) }));
+    let spot = spots.iter().map(|(l, t, v)| {
+        let aim = t.forward().as_vec3().extend(l.outer_angle.cos());
+        (v.get() && l.intensity > 0.0, Lamp { at: t.translation().extend(l.range), light: lin(l.color, l.intensity).extend(l.inner_angle.cos()), aim })
+    });
+    let mut out: Vec<Lamp> = point.chain(spot).filter_map(|(lit, lamp)| lit.then_some(lamp)).collect();
+    if out.len() > LAMPS {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        let n = out.len();
+        SAID.call_once(|| eprintln!("raea gi: the cache samples {LAMPS} of the scene's {n} point and spot lights; the rest light no bounce"));
+        out.truncate(LAMPS);
+    }
+    out
 }
 
 #[derive(ShaderType, Clone, Copy)]
@@ -153,6 +219,8 @@ struct Params {
     sun_dir: Vec4,
     sun: Vec4,
     sky_turn: Vec4,
+    /// the lamps `learn` samples from (x)
+    lamps: UVec4,
 }
 
 #[derive(Resource)]
@@ -187,6 +255,8 @@ pub fn layout() -> BindGroupLayoutDescriptor {
                 texture_storage_3d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
                 storage_buffer_sized(false, None),
                 // each instance's record (records.rs)
+                storage_buffer_read_only_sized(false, None),
+                // the point and spot lights (Lamp)
                 storage_buffer_read_only_sized(false, None),
             ),
         ),
@@ -254,11 +324,23 @@ fn update(
     queue: Res<RenderQueue>,
     mut state: ResMut<State>,
 ) {
-    let (Some(grid), Some(scene), Some(records), Some(p)) = (grid, scene, records, p) else { return };
-    let (Some(pipeline), Some(resolve)) = (cache.get_compute_pipeline(p.id), cache.get_compute_pipeline(p.resolve)) else { return };
-    let Some(passes) = p.cache.0.iter().map(|id| cache.get_compute_pipeline(*id)).collect::<Option<Vec<_>>>() else { return };
+    let (Some(grid), Some(scene), Some(records), Some(p)) = (grid, scene, records, p) else {
+        crate::debug_once("cache update skipped: no grid, TLAS, records or pipeline yet");
+        return;
+    };
+    let (Some(pipeline), Some(resolve)) = (cache.get_compute_pipeline(p.id), cache.get_compute_pipeline(p.resolve)) else {
+        crate::debug_once("cache update skipped: probe or resolve pipeline not ready");
+        return;
+    };
+    let Some(passes) = p.cache.0.iter().map(|id| cache.get_compute_pipeline(*id)).collect::<Option<Vec<_>>>() else {
+        crate::debug_once("cache update skipped: a cache pass's pipeline not ready");
+        return;
+    };
     let Ok(passes) = <[&ComputePipeline; 6]>::try_from(passes) else { return };
-    let Some(voxels) = images.get(grid.voxels.id()) else { return };
+    let Some(voxels) = images.get(grid.voxels.id()) else {
+        crate::debug_once("cache update skipped: voxels not uploaded");
+        return;
+    };
     let (sky, sky_diffuse) = match grid.sky {
         Some((s, d, _, _)) => match (images.get(s), images.get(d)) {
             (Some(s), Some(d)) => (&s.texture_view, &d.texture_view),
@@ -275,6 +357,10 @@ fn update(
     collect(&mut state, p.shown);
     let k = key(&grid);
     let fresh = state.key != Some(k);
+    if fresh {
+        crate::debug_once(&format!("cache fresh at update {}: {k:?}", state.frame));
+    }
+    crate::debug_once("cache update ran");
     state.key = Some(k);
     let budget = env("RAEA_GI_RAYS", 131072u32).max(RAYS);
     let warm = env("RAEA_GI_WARM", 16u32).max(1);
@@ -288,7 +374,11 @@ fn update(
         sun_dir: grid.sun,
         sun: grid.sun_light.extend(intensity),
         sky_turn: turn,
+        lamps: UVec4::new(grid.lamps.len() as u32, 0, 0, 0),
     };
+    // at least one, as a storage buffer can't be empty; `lamps.x` says how many are real
+    let mut lamps = StorageBuffer::from(if grid.lamps.is_empty() { vec![Lamp::default()] } else { grid.lamps.clone() });
+    lamps.write_buffer(&device, &queue);
     let mut uniform = UniformBuffer::from(params);
     uniform.write_buffer(&device, &queue);
     let mut upkeep = UniformBuffer::from(crate::cache::Upkeep::new(grid.eye, state.frame, fresh));
@@ -302,7 +392,7 @@ fn update(
     let group = device.create_bind_group(
         "raea_gi",
         &cache.get_bind_group_layout(&p.layout),
-        &BindGroupEntries::sequential((uniform.binding().unwrap(), scene.0.as_binding(), sky, sky_diffuse, &p.sampler, cubes.as_entire_binding(), &voxels.texture_view, tags.as_entire_binding(), records.0.as_entire_binding())),
+        &BindGroupEntries::sequential((uniform.binding().unwrap(), scene.0.as_binding(), sky, sky_diffuse, &p.sampler, cubes.as_entire_binding(), &voxels.texture_view, tags.as_entire_binding(), records.0.as_entire_binding(), lamps.binding().unwrap())),
     );
     commands.insert_resource(WorldCache { group: cache_group.clone(), rays: group.clone(), sun_dir: grid.sun.truncate(), sun_light: grid.sun_light });
     // a steady frame is timed when the last one's times are in
