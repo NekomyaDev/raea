@@ -75,7 +75,7 @@ fn main() {
     }
     // headless (the benches, raea app check): the system's clipboard, files, dialogs and browser stay untouched (T2d)
     if !a.window {
-        raea_io_os::set_headless();
+        raea_io_host::os::set_headless();
     }
     let code = std::fs::read_to_string(&a.bundle).unwrap_or_else(|e| {
         eprintln!("raea-page-host: {}: {e}", a.bundle);
@@ -146,7 +146,7 @@ fn main() {
     // Rune layers (docs/targets.feature T6c): what's under a data-raea-renderer="rune" element is drawn by Rune on this
     // device and shown in it; a page without one isn't touched. RAEA_RUNE_LAYERS=0: Blitz draws it all
     if std::env::var("RAEA_RUNE_LAYERS").as_deref() != Ok("0") {
-        app.add_plugins(raea_rune_slots::RuneSlotsPlugin);
+        app.add_plugins(raea_rune_bevy::slots::RuneSlotsPlugin);
     }
     let (css, size) = (a.css, a.size);
     let preamble = vec![a.chrome.preamble()];

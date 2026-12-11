@@ -14034,7 +14034,6 @@ dependencies = [
  "cpal 0.15.3",
  "ort",
  "raea-io-trace",
- "raea-sys-ml",
  "raea-sys-speech",
  "raea-zoo",
  "serde_json",
@@ -14282,7 +14281,6 @@ dependencies = [
  "raea-app-voice",
  "raea-app-workspace",
  "raea-bevy-plugins",
- "raea-cli-refused",
  "raea-core-alloc",
  "raea-core-animate",
  "raea-core-facts",
@@ -14311,15 +14309,6 @@ dependencies = [
  "serde",
  "serde_json",
  "wsx",
-]
-
-[[package]]
-name = "raea-cli-refused"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "raea-io-home",
- "serde_json",
 ]
 
 [[package]]
@@ -14386,15 +14375,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-core-tables"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "raea-core-program",
- "serde_json",
-]
-
-[[package]]
 name = "raea-core-wire"
 version = "0.1.0"
 dependencies = [
@@ -14443,7 +14423,6 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "raea-sys-body",
- "raea-sys-grab",
 ]
 
 [[package]]
@@ -14498,6 +14477,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "raea-io-host"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "base64 0.22.1",
+ "dunce",
+ "flate2",
+ "htmd",
+ "opener",
+ "pollster 0.4.0",
+ "raea-core-wire",
+ "raea-io-home",
+ "raea-io-net",
+ "rfd",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tungstenite",
+ "url",
+]
+
+[[package]]
 name = "raea-io-media"
 version = "0.1.0"
 dependencies = [
@@ -14532,7 +14534,6 @@ name = "raea-io-net"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "raea-core-wire",
  "raea-io-home",
  "serde_json",
  "tungstenite",
@@ -14562,35 +14563,6 @@ dependencies = [
  "sha2 0.10.9",
  "tar",
  "tokio",
-]
-
-[[package]]
-name = "raea-io-os"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "base64 0.22.1",
- "opener",
- "pollster 0.4.0",
- "rfd",
- "serde_json",
-]
-
-[[package]]
-name = "raea-io-shell"
-version = "0.1.0"
-dependencies = [
- "dunce",
- "flate2",
- "htmd",
- "raea-core-wire",
- "raea-io-home",
- "raea-io-net",
- "rusqlite",
- "serde_json",
- "sha2 0.10.9",
- "tar",
- "url",
 ]
 
 [[package]]
@@ -14639,7 +14611,7 @@ dependencies = [
  "libc",
  "raea-core-wire",
  "raea-io-home",
- "raea-io-shell",
+ "raea-io-host",
  "raea-io-trace",
  "serde_json",
  "sha1 0.10.7",
@@ -14674,9 +14646,9 @@ dependencies = [
  "raea-core-wire",
  "raea-gpu-device",
  "raea-io-home",
+ "raea-io-host",
  "raea-io-media",
  "raea-io-net",
- "raea-io-os",
  "raea-io-trace",
  "raea-native",
  "raea-runtime-bundle",
@@ -14710,12 +14682,11 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "raea-gpu-device",
  "raea-io-home",
+ "raea-io-host",
  "raea-io-media",
- "raea-io-net",
- "raea-io-os",
  "raea-io-trace",
  "raea-page",
- "raea-rune-slots",
+ "raea-rune-bevy",
  "raea-runtime-bake",
  "raea-runtime-live",
  "raea-runtime-plugins",
@@ -14740,7 +14711,6 @@ version = "0.1.0"
 dependencies = [
  "image",
  "raea-io-media",
- "raea-sys-footage",
  "raea-sys-vision",
  "serde_json",
 ]
@@ -14846,8 +14816,14 @@ name = "raea-rune-bevy"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "blitz-dom",
+ "raea-core-wire",
  "raea-io-trace",
+ "raea-page",
+ "raea-rune-page",
+ "raea-sys-page",
  "rune",
+ "serde_json",
  "wgpu",
 ]
 
@@ -14858,22 +14834,13 @@ dependencies = [
  "bevy",
  "png 0.18.1",
  "raea-core-wire",
- "raea-io-net",
- "raea-io-os",
+ "raea-io-host",
  "raea-native",
  "raea-rune-bevy",
  "raea-rune-page",
  "raea-runtime-bundle-lib",
  "rune",
  "serde",
- "serde_json",
-]
-
-[[package]]
-name = "raea-rune-layer"
-version = "0.1.0"
-dependencies = [
- "raea-core-wire",
  "serde_json",
 ]
 
@@ -14888,22 +14855,6 @@ dependencies = [
  "serde_json",
  "ttf-parser",
  "wuff",
-]
-
-[[package]]
-name = "raea-rune-slots"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "blitz-dom",
- "raea-core-wire",
- "raea-page",
- "raea-rune-bevy",
- "raea-rune-layer",
- "raea-rune-page",
- "raea-sys-page",
- "rune",
- "serde_json",
 ]
 
 [[package]]
@@ -14970,11 +14921,11 @@ dependencies = [
  "raea-runtime-plugins",
  "raea-runtime-wear",
  "raea-sys-bake",
- "raea-sys-grab",
+ "raea-sys-body",
  "raea-sys-mix",
- "raea-sys-ml",
  "raea-sys-page",
  "raea-sys-speech",
+ "raea-zoo",
  "serde_json",
 ]
 
@@ -15255,12 +15206,17 @@ dependencies = [
 name = "raea-runtime-wear"
 version = "0.1.0"
 dependencies = [
+ "image",
+ "parry3d",
+ "raea-core-ease",
  "raea-io-assets",
  "raea-native",
+ "raea-sys-atlas",
  "raea-sys-bake",
- "raea-sys-glb",
- "raea-sys-weathering",
+ "raea-sys-exposure",
+ "rayon",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -15337,7 +15293,6 @@ version = "0.1.0"
 dependencies = [
  "parry3d",
  "raea-core-shape",
- "raea-sys-glb",
  "rayon",
  "serde_json",
 ]
@@ -15374,7 +15329,6 @@ dependencies = [
  "ort",
  "raea-io-home",
  "raea-io-media",
- "raea-sys-ml",
  "raea-zoo",
  "rustfft",
  "serde",
@@ -15541,31 +15495,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-sys-footage"
-version = "0.1.0"
-dependencies = [
- "deep_filter",
- "dunce",
- "image",
- "ndarray 0.15.6",
- "ort",
- "raea-io-home",
- "raea-io-media",
- "raea-io-trace",
- "raea-sys-vision",
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
 name = "raea-sys-frame"
 version = "0.1.0"
 dependencies = [
  "bevy",
  "raea-core-program",
  "raea-core-scene",
- "raea-core-tables",
  "raea-io-media",
  "raea-sys-layers",
  "serde_json",
@@ -15593,22 +15528,6 @@ dependencies = [
  "raea-sys-compose",
  "raea-sys-rt",
  "wgpu",
-]
-
-[[package]]
-name = "raea-sys-glb"
-version = "0.1.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
-name = "raea-sys-grab"
-version = "0.1.0"
-dependencies = [
- "glam 0.33.12",
- "raea-sys-body",
- "serde_json",
 ]
 
 [[package]]
@@ -15643,7 +15562,7 @@ dependencies = [
  "objc2-quick-look-thumbnailing",
  "ort",
  "raea-io-home",
- "raea-sys-ml",
+ "raea-zoo",
  "rayon",
  "rusqlite",
  "serde",
@@ -15672,8 +15591,8 @@ dependencies = [
  "dunce",
  "mlx-rs",
  "raea-io-home",
- "raea-sys-ml",
  "raea-sys-mlx",
+ "raea-zoo",
  "serde_json",
  "tokenizers",
 ]
@@ -15790,18 +15709,6 @@ dependencies = [
  "raea-io-trace",
  "raea-sys-tone",
  "serde_json",
-]
-
-[[package]]
-name = "raea-sys-ml"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "dunce",
- "half",
- "ort",
- "raea-io-home",
- "ureq 2.12.1",
 ]
 
 [[package]]
@@ -15966,7 +15873,6 @@ dependencies = [
  "anyhow",
  "ort",
  "raea-io-home",
- "raea-sys-ml",
  "raea-zoo",
  "serde_json",
  "tokenizers",
@@ -16051,7 +15957,10 @@ dependencies = [
 name = "raea-sys-vision"
 version = "0.1.0"
 dependencies = [
+ "deep_filter",
+ "dunce",
  "image",
+ "ndarray 0.15.6",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",
@@ -16060,12 +15969,15 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-vision",
  "ocrs",
+ "ort",
  "raea-io-home",
  "raea-io-media",
+ "raea-io-trace",
  "rten",
  "rten-tensor",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -16077,21 +15989,6 @@ dependencies = [
  "raea-io-trace",
  "raea-sys-frame",
  "serde_json",
-]
-
-[[package]]
-name = "raea-sys-weathering"
-version = "0.1.0"
-dependencies = [
- "image",
- "parry3d",
- "raea-core-ease",
- "raea-sys-atlas",
- "raea-sys-exposure",
- "raea-sys-glb",
- "rayon",
- "serde_json",
- "sha2 0.10.9",
 ]
 
 [[package]]
@@ -16113,8 +16010,13 @@ dependencies = [
 name = "raea-zoo"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "dunce",
+ "half",
+ "ort",
  "raea-io-home",
  "serde_json",
+ "ureq 2.12.1",
 ]
 
 [[package]]

@@ -39,7 +39,7 @@ raea-runtime-bake = { path = "../../engine/runtime/bake", features = ["modules"]
 raea-runtime-live = { path = "../../engine/runtime/live" }
 raea-core-alloc = { path = "../../engine/core/alloc" }
 raea-render = { path = "../../engine/runtime/render", default-features = false }
-raea-native = { path = "../../engine/runtime/native", default-features = false, features = ["modules"] }
+raea-native = { path = "../../engine/runtime/native", default-features = false, features = ["shell", "modules"] }
 raea-io-trace = { path = "../../engine/io/trace" }
 raea-io-media = { path = "../../engine/io/media", default-features = false, features = ["apple"] }
 # npm packages for a project (`raea add|remove|install`): raea's own package manager
@@ -76,8 +76,6 @@ raea-app-voice = { path = "../voice" }
 raea-app-lightbake = { path = "../lightbake" }
 # raea make: a goal's asset steps, and solid info|view|export (a solid file measured, pictured and written as .glb)
 raea-app-make = { path = "../make" }
-# what a refused render changed (refused/): a crate of its own, so its tests run in CI's light test set
-raea-cli-refused = { path = "refused" }
 # sound.rs: a render's sound alone, bundled and stepped for its sounds, mixed and mastered as the video's is
 raea-runtime-bundle = { path = "../../engine/runtime/bundle" }
 raea-sys-mix = { path = "../../engine/systems/mix" }
