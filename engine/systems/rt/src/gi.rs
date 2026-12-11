@@ -132,22 +132,9 @@ struct Grid {
     sun: Vec4,
     /// the sun's illuminance times its linear colour (lux)
     sun_light: Vec3,
-    /// the point and spot lights, as gi.wesl's `learn` samples them (`Lamp`)
-    lamps: Vec<Lamp>,
+    /// the point and spot lights, as gi.wesl's `lamp_ray` samples them (`Lamp`)
+    lamps: Vec<crate::lamps::Lamp>,
 }
-
-/// A point or spot light as the cache's cells are lit by it (gi.wesl Lamp): where it is and its range (Bevy's), its
-/// intensity (candela: its lumens over 4 pi, as Bevy's lights.wesl has it) times its linear colour, and for a spot
-/// where it aims, the cosines of its outer and inner cone (a point light's outer is -2, so all of it is in the cone)
-#[derive(ShaderType, Clone, Copy, Default)]
-pub struct Lamp {
-    at: Vec4,
-    light: Vec4,
-    aim: Vec4,
-}
-
-/// the most lamps the cache samples (the rest are left out, said once)
-const LAMPS: usize = 1024;
 
 /// the volume kept around the active 3D camera, a probe's spacing at a time (a quarter of the grid's height below the
 /// eye, three quarters above: the street and the fronts, not the ground under it); the camera's sky and the sun
@@ -184,30 +171,12 @@ fn follow(
         .or_else(|| lights.iter().next())
         .map(|(l, t)| (t.back().as_vec3(), Vec3::from_slice(&l.color.to_linear().to_f32_array()[..3]) * l.illuminance))
         .unwrap_or((Vec3::Y, Vec3::ZERO));
-    grid.lamps = lamps(&points, &spots);
+    grid.lamps = crate::lamps::gather(&points, &spots);
     let sun = dir.extend(if sky.is_some() { 1.0 } else { 0.0 });
     if grid.sun != sun || grid.sun_light != light {
         grid.sun = sun;
         grid.sun_light = light;
     }
-}
-
-/// Every lit, visible point and spot light, up to LAMPS
-fn lamps(points: &Query<(&PointLight, &GlobalTransform, &InheritedVisibility)>, spots: &Query<(&SpotLight, &GlobalTransform, &InheritedVisibility)>) -> Vec<Lamp> {
-    let lin = |c: Color, lm: f32| Vec3::from_slice(&c.to_linear().to_f32_array()[..3]) * lm / (4.0 * std::f32::consts::PI);
-    let point = points.iter().map(|(l, t, v)| (v.get() && l.intensity > 0.0, Lamp { at: t.translation().extend(l.range), light: lin(l.color, l.intensity).extend(l.radius), aim: Vec4::new(0.0, 0.0, 0.0, -2.0) }));
-    let spot = spots.iter().map(|(l, t, v)| {
-        let aim = t.forward().as_vec3().extend(l.outer_angle.cos());
-        (v.get() && l.intensity > 0.0, Lamp { at: t.translation().extend(l.range), light: lin(l.color, l.intensity).extend(l.inner_angle.cos()), aim })
-    });
-    let mut out: Vec<Lamp> = point.chain(spot).filter_map(|(lit, lamp)| lit.then_some(lamp)).collect();
-    if out.len() > LAMPS {
-        static SAID: std::sync::Once = std::sync::Once::new();
-        let n = out.len();
-        SAID.call_once(|| eprintln!("raea gi: the cache samples {LAMPS} of the scene's {n} point and spot lights; the rest light no bounce"));
-        out.truncate(LAMPS);
-    }
-    out
 }
 
 #[derive(ShaderType, Clone, Copy)]
@@ -236,18 +205,23 @@ struct Pipeline {
     /// whether the probes light anything (RAEA_GI_SHOW=volume): raea-sys-gi's screen probes stand in for them, so
     /// otherwise they aren't traced
     shown: bool,
+    /// binding 10's stand-in when the hardware traces
+    no_meshes: Buffer,
 }
 
-/// gi.wesl's group 0: the probes' parameters, the TLAS, the sky, the probes' cubes, volume and tags, and the records.
-/// Passes outside raea-sys-rt that trace with gi.wesl's functions bind WorldCache::rays here.
-pub fn layout() -> BindGroupLayoutDescriptor {
+/// gi.wesl's group 0: the probes' parameters, the TLAS (raea's own upper tree when `soft`, bvh.rs), the sky, the
+/// probes' cubes, volume and tags, the records, the lamps, and raea's own meshes' trees (bound to a stand-in when the
+/// hardware traces). Passes outside raea-sys-rt that trace with gi.wesl's functions bind
+/// WorldCache::rays here.
+pub fn layout(soft: bool) -> BindGroupLayoutDescriptor {
+    let rays = if soft { storage_buffer_read_only_sized(false, None) } else { acceleration_structure() };
     BindGroupLayoutDescriptor::new(
         "raea_gi_layout",
         &BindGroupLayoutEntries::sequential(
             ShaderStages::COMPUTE,
             (
                 uniform_buffer::<Params>(false),
-                acceleration_structure(),
+                rays,
                 texture_cube(TextureSampleType::Float { filterable: true }),
                 texture_cube(TextureSampleType::Float { filterable: true }),
                 sampler(SamplerBindingType::Filtering),
@@ -258,21 +232,25 @@ pub fn layout() -> BindGroupLayoutDescriptor {
                 storage_buffer_read_only_sized(false, None),
                 // the point and spot lights (Lamp)
                 storage_buffer_read_only_sized(false, None),
+                // raea's own meshes' trees (trace.wesl `meshes`)
+                storage_buffer_read_only_sized(false, None),
             ),
         ),
     )
 }
 
 fn init(mut commands: Commands, assets: Res<AssetServer>, cache: Res<PipelineCache>, device: Res<RenderDevice>) {
-    let layout = layout();
+    let layout = layout(crate::bvh::soft(&device));
+    let defs = crate::bvh::defs(&device);
     let shader = assets.load("embedded://raea_sys_rt/gi.wesl");
     let cache_layout = crate::cache::layout();
     let layouts = vec![layout.clone(), cache_layout.clone()];
-    let [id, resolve] = ["main", "resolve"].map(|entry| crate::cache::pipeline(&cache, "raea_gi", &layouts, &shader, entry));
-    let passes = crate::cache::queue(&cache, &assets, &layouts);
+    let [id, resolve] = ["main", "resolve"].map(|entry| crate::cache::pipeline(&cache, "raea_gi", &layouts, &shader, entry, defs.clone()));
+    let passes = crate::cache::queue(&cache, &assets, &layouts, &defs);
     let sampler = device.create_sampler(&SamplerDescriptor { label: Some("raea gi sky"), mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..default() });
     let shown = std::env::var("RAEA_GI_SHOW").as_deref() == Ok("volume");
-    commands.insert_resource(Pipeline { layout, id, resolve, sampler, cache_layout, cache: passes, shown });
+    let no_meshes = device.create_buffer(&BufferDescriptor { label: Some("raea gi no meshes"), size: 16, usage: BufferUsages::STORAGE, mapped_at_creation: false });
+    commands.insert_resource(Pipeline { layout, id, resolve, sampler, cache_layout, cache: passes, shown, no_meshes });
 }
 
 /// The cache between frames: its means and which probe each slot holds (gi.wesl's `cubes` and `tags`), where the next
@@ -315,6 +293,7 @@ fn update(
     mut commands: Commands,
     grid: Option<Res<Grid>>,
     scene: Option<Res<crate::Scene>>,
+    bvh: Option<Res<crate::bvh::Bvh>>,
     records: Option<Res<crate::Records>>,
     images: Res<RenderAssets<GpuImage>>,
     fallback: Res<FallbackImage>,
@@ -324,8 +303,18 @@ fn update(
     queue: Res<RenderQueue>,
     mut state: ResMut<State>,
 ) {
-    let (Some(grid), Some(scene), Some(records), Some(p)) = (grid, scene, records, p) else {
-        crate::debug_once("cache update skipped: no grid, TLAS, records or pipeline yet");
+    let (Some(grid), Some(records), Some(p)) = (grid, records, p) else {
+        crate::debug_once("cache update skipped: no grid, records or pipeline yet");
+        return;
+    };
+    // the ray scene: raea's own (bvh.rs) where it traces its own, else the TLAS
+    let rays = match (crate::bvh::soft(&device), bvh.as_deref(), scene.as_deref()) {
+        (true, Some(b), _) => Some((b.top.as_entire_binding(), b.meshes.as_entire_binding())),
+        (false, _, Some(s)) => Some((s.0.as_binding(), p.no_meshes.as_entire_binding())),
+        _ => None,
+    };
+    let Some((rays, meshes)) = rays else {
+        crate::debug_once("cache update skipped: no ray scene yet");
         return;
     };
     let (Some(pipeline), Some(resolve)) = (cache.get_compute_pipeline(p.id), cache.get_compute_pipeline(p.resolve)) else {
@@ -336,7 +325,7 @@ fn update(
         crate::debug_once("cache update skipped: a cache pass's pipeline not ready");
         return;
     };
-    let Ok(passes) = <[&ComputePipeline; 6]>::try_from(passes) else { return };
+    let Ok(passes) = <[&ComputePipeline; crate::cache::PASSES]>::try_from(passes) else { return };
     let Some(voxels) = images.get(grid.voxels.id()) else {
         crate::debug_once("cache update skipped: voxels not uploaded");
         return;
@@ -377,7 +366,7 @@ fn update(
         lamps: UVec4::new(grid.lamps.len() as u32, 0, 0, 0),
     };
     // at least one, as a storage buffer can't be empty; `lamps.x` says how many are real
-    let mut lamps = StorageBuffer::from(if grid.lamps.is_empty() { vec![Lamp::default()] } else { grid.lamps.clone() });
+    let mut lamps = StorageBuffer::from(if grid.lamps.is_empty() { vec![crate::lamps::Lamp::default()] } else { grid.lamps.clone() });
     lamps.write_buffer(&device, &queue);
     let mut uniform = UniformBuffer::from(params);
     uniform.write_buffer(&device, &queue);
@@ -392,7 +381,7 @@ fn update(
     let group = device.create_bind_group(
         "raea_gi",
         &cache.get_bind_group_layout(&p.layout),
-        &BindGroupEntries::sequential((uniform.binding().unwrap(), scene.0.as_binding(), sky, sky_diffuse, &p.sampler, cubes.as_entire_binding(), &voxels.texture_view, tags.as_entire_binding(), records.0.as_entire_binding(), lamps.binding().unwrap())),
+        &BindGroupEntries::sequential((uniform.binding().unwrap(), rays, sky, sky_diffuse, &p.sampler, cubes.as_entire_binding(), &voxels.texture_view, tags.as_entire_binding(), records.0.as_entire_binding(), lamps.binding().unwrap(), meshes)),
     );
     commands.insert_resource(WorldCache { group: cache_group.clone(), rays: group.clone(), sun_dir: grid.sun.truncate(), sun_light: grid.sun_light });
     // a steady frame is timed when the last one's times are in
@@ -403,7 +392,8 @@ fn update(
         enc.clear_buffer(tags, 0, None);
     }
     let cells = state.cache.as_ref().unwrap();
-    crate::cache::run(&mut enc, &passes, [&group, &cache_group], cells, state.timer.as_ref().filter(|_| timed).map(|t| (&t.set, 0)));
+    let wave_group = crate::cache::bind_wave(&device, &cache.get_bind_group_layout(&crate::cache::wave_layout()), cells);
+    crate::cache::run(&mut enc, &passes, [&group, &cache_group, &wave_group], cells, state.timer.as_ref().filter(|_| timed).map(|t| (&t.set, 0)));
     // The probes, only where they light something. Unshown, their pass keeps one workgroup of `resolve`: on the Mac the
     // cache's last pass writes its end time only when a timed pass follows it (11-18: without one it read 0).
     {

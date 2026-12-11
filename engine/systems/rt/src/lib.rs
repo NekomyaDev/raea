@@ -16,6 +16,9 @@ pub mod far;
 // what a hit sees: each instance's averaged albedo and emission (LT4's first tier)
 pub mod records;
 pub mod traced_ao;
+// raea's own ray scene: an LBVH built on the GPU, traced with no hardware ray queries (RAEA_RT=soft, R4)
+pub mod bvh;
+mod lamps;
 // a traced pass's GPU time, read back a frame later (raea GI's and the far sun's stats)
 mod timer;
 
@@ -36,20 +39,21 @@ use bevy::{
     render::{
         extract_resource::{ExtractResource, ExtractResourcePlugin},
         mesh::{
-            allocator::{MeshAllocator, MeshAllocatorSettings},
+            allocator::{MeshAllocator, MeshAllocatorSettings, MeshBufferSlice},
             RenderMesh,
         },
         render_asset::ExtractedAssets,
         render_resource::*,
         renderer::{RenderDevice, RenderQueue},
-        Render, RenderApp, RenderSystems,
+        Render, RenderApp, RenderStartup, RenderSystems,
     },
 };
 
-/// Every visible opaque mesh instance (its mesh and world transform), from the main world each frame.
+/// Every visible opaque mesh instance (its mesh, world transform, mask and record), from the main world each frame,
+/// and beside each its mesh's box in its own space (lo, hi) where Bevy has one (raea's own scene's upper tree, bvh.rs)
 #[derive(Resource, Default, Clone, ExtractResource)]
 #[extract_app(bevy::render::RenderApp)]
-struct Instances(Vec<(AssetId<Mesh>, Mat4, u8, records::Record)>);
+struct Instances(Vec<(AssetId<Mesh>, Mat4, u8, records::Record)>, Vec<Option<(Vec3, Vec3)>>);
 
 /// an instance's ray mask: every instance has ALL; CASTS where it casts shadows (no NotShadowCaster), which is all a
 /// sun ray tests, so a film's shadow-only stand-ins and its non-casting walls shade the sun as its shadow maps do
@@ -109,18 +113,24 @@ pub fn install(app: &mut App) {
         return;
     }
     app.init_resource::<Instances>().init_resource::<Sun>().add_plugins((ExtractResourcePlugin::<Instances>::default(), ExtractResourcePlugin::<Sun>::default())).add_systems(PostUpdate, gather.after(bevy::transform::TransformSystems::Propagate));
+    bevy::asset::embedded_asset!(app, "bvh.wesl");
+    bevy::asset::embedded_asset!(app, "check.wesl");
+    bevy::shader::load_shader_library!(app, "trace.wesl");
     let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
-    // the meshes' buffers as BLAS inputs (set before any mesh is allocated)
+    // the meshes' buffers as BLAS inputs, and as storage for raea's own scene to read its triangles from (bvh.rs), set
+    // before any mesh is allocated
     if let Some(mut s) = render.world_mut().get_resource_mut::<MeshAllocatorSettings>() {
-        s.extra_buffer_usages |= BufferUsages::BLAS_INPUT;
+        s.extra_buffer_usages |= BufferUsages::BLAS_INPUT | BufferUsages::STORAGE;
     } else {
-        render.world_mut().insert_resource(MeshAllocatorSettings { extra_buffer_usages: BufferUsages::BLAS_INPUT, ..default() });
+        render.world_mut().insert_resource(MeshAllocatorSettings { extra_buffer_usages: BufferUsages::BLAS_INPUT | BufferUsages::STORAGE, ..default() });
     }
-    render.init_resource::<Blases>().add_systems(
+    render.init_resource::<Blases>().add_systems(RenderStartup, bvh::init).add_systems(
         Render,
         (
             build_blas.in_set(RenderSystems::PrepareResources),
             build_tlas.in_set(RenderSystems::PrepareResources).after(build_blas),
+            bvh::build.in_set(RenderSystems::PrepareResources),
+            bvh::check.in_set(RenderSystems::PrepareResources).after(bvh::build).after(build_tlas),
         ),
     );
 }
@@ -133,7 +143,7 @@ fn see_through(m: &StandardMaterial) -> bool {
 
 #[allow(clippy::too_many_arguments)]
 fn gather(
-    meshes: Query<(&Mesh3d, &GlobalTransform, &InheritedVisibility, Option<&MeshMaterial3d<StandardMaterial>>, Has<bevy::light::NotShadowCaster>)>,
+    meshes: Query<(&Mesh3d, &GlobalTransform, &InheritedVisibility, Option<&MeshMaterial3d<StandardMaterial>>, Has<bevy::light::NotShadowCaster>, Option<&bevy::camera::primitives::Aabb>)>,
     lights: Query<(&DirectionalLight, &GlobalTransform)>,
     mats: Res<Assets<StandardMaterial>>,
     images: Res<Assets<Image>>,
@@ -143,13 +153,15 @@ fn gather(
 ) {
     let t0 = std::time::Instant::now();
     instances.0.clear();
-    for (mesh, t, vis, mat, no_shadow) in &meshes {
+    instances.1.clear();
+    for (mesh, t, vis, mat, no_shadow, aabb) in &meshes {
         let mat = mat.and_then(|m| mats.get(&m.0));
         if !vis.get() || mat.is_some_and(see_through) {
             continue;
         }
         let rec = mat.map_or(records::STAND_IN, |m| records::record(m, &images, &mut means));
         instances.0.push((mesh.id(), t.to_matrix(), if no_shadow { ALL } else { ALL | CASTS }, rec));
+        instances.1.push(aabb.map(|b| (Vec3::from(b.center - b.half_extents), Vec3::from(b.center + b.half_extents))));
     }
     if let Some((_, t)) = lights.iter().find(|(l, _)| l.shadow_maps_enabled).or_else(|| lights.iter().next()) {
         sun.0 = t.back().as_vec3();
@@ -157,14 +169,31 @@ fn gather(
     spent(0, t0);
     if debugging() {
         let all: Vec<_> = lights.iter().map(|(l, t)| (l.shadow_maps_enabled, t.back().as_vec3())).collect();
-        let skipped = meshes.iter().filter(|(_, _, v, m, _)| v.get() && m.and_then(|m| mats.get(&m.0)).is_some_and(see_through)).count();
-        eprintln!("raea rt: directional lights (shadows, to light) {all:?}; see-through skipped {skipped}; hidden {}", meshes.iter().filter(|(_, _, v, _, _)| !v.get()).count());
-        for (_, _, v, m, _) in &meshes {
+        let skipped = meshes.iter().filter(|(_, _, v, m, ..)| v.get() && m.and_then(|m| mats.get(&m.0)).is_some_and(see_through)).count();
+        eprintln!("raea rt: directional lights (shadows, to light) {all:?}; see-through skipped {skipped}; hidden {}", meshes.iter().filter(|(_, _, v, ..)| !v.get()).count());
+        for (_, _, v, m, ..) in &meshes {
             if let Some(m) = m.and_then(|m| mats.get(&m.0)).filter(|m| v.get() && see_through(m)) {
                 eprintln!("raea rt: see-through: alpha_mode {:?} base alpha {} transmission {}", m.alpha_mode, m.base_color.alpha(), m.specular_transmission);
             }
         }
     }
+}
+
+/// A mesh the ray scene can take, as the mesh allocator keeps it: its vertex slice, its index slice and format if it's
+/// indexed (raea's own shapes come unindexed), and a vertex's bytes. A triangle list with its positions first, with
+/// its buffers placed, or none.
+#[allow(clippy::type_complexity)]
+pub(crate) fn traced_mesh<'a>(id: AssetId<Mesh>, meshes: &'a bevy::render::render_asset::RenderAssets<RenderMesh>, alloc: &'a MeshAllocator) -> Option<(MeshBufferSlice<'a>, Option<(MeshBufferSlice<'a>, IndexFormat)>, u64)> {
+    let (mesh, v) = (meshes.get(id)?, alloc.mesh_vertex_slice(&id)?);
+    let ix = mesh.index_format().and_then(|f| alloc.mesh_index_slice(&id).map(|ix| (ix, f)));
+    let traceable = mesh.primitive_topology() == PrimitiveTopology::TriangleList && mesh.layout.0.attribute_ids().first() == Some(&Mesh::ATTRIBUTE_POSITION.id);
+    let empty = v.range.is_empty() || ix.as_ref().is_some_and(|(ix, _)| ix.range.is_empty()) || (mesh.indexed() && ix.is_none());
+    (traceable && !empty).then_some((v, ix, mesh.layout.0.layout().array_stride))
+}
+
+/// What the kept ray scene holds of an instance: its mesh, its transform by rows (12 floats), its mask
+pub(crate) fn held_key(i: &(AssetId<Mesh>, Mat4, u8, records::Record)) -> (AssetId<Mesh>, [f32; 12], u8) {
+    (i.0, i.1.transpose().to_cols_array()[..12].try_into().unwrap(), i.2)
 }
 
 /// a BLAS for each mesh in the scene that lacks one (a mesh changed or gone loses its own first): triangle lists, indexed
@@ -179,7 +208,7 @@ fn build_blas(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
 ) {
-    if !device.features().contains(WgpuFeatures::EXPERIMENTAL_RAY_QUERY) {
+    if bvh::soft(&device) {
         return;
     }
     let t0 = std::time::Instant::now();
@@ -193,24 +222,10 @@ fn build_blas(
     let mut made = Vec::new();
     for id in wanted {
         let debug = debugging();
-        let Some(mesh) = meshes.get(id) else {
-            if debug { eprintln!("raea rt: {id:?} has no RenderMesh") }
+        let Some((v, ix, stride)) = traced_mesh(id, &meshes, &alloc) else {
+            if debug { eprintln!("raea rt: {id:?} has no buffers yet or isn't a triangle list with its positions first") }
             continue;
         };
-        // indexed or not (raea's own shapes come unindexed)
-        let Some(v) = alloc.mesh_vertex_slice(&id) else {
-            if debug { eprintln!("raea rt: {id:?} has no vertex slice") }
-            continue;
-        };
-        let ix = mesh.index_format().and_then(|f| alloc.mesh_index_slice(&id).map(|ix| (ix, f)));
-        if mesh.indexed() && ix.is_none() {
-            continue;
-        }
-        let traceable = mesh.primitive_topology() == PrimitiveTopology::TriangleList && mesh.layout.0.attribute_ids().first() == Some(&Mesh::ATTRIBUTE_POSITION.id);
-        if !traceable || v.range.is_empty() || ix.as_ref().is_some_and(|(ix, _)| ix.range.is_empty()) {
-            if debug { eprintln!("raea rt: {id:?} not traceable: {:?} first {:?}", mesh.primitive_topology(), mesh.layout.0.attribute_ids().first()) }
-            continue;
-        }
         let size = BlasTriangleGeometrySizeDescriptor {
             vertex_format: Mesh::ATTRIBUTE_POSITION.format,
             vertex_count: v.range.len() as u32,
@@ -224,9 +239,9 @@ fn build_blas(
         );
         blases.0.insert(id, blas);
         if debug {
-            eprintln!("raea rt: blas {id:?}: vertices {:?} of a {}-byte buffer, stride {}, indices {:?}", v.range, v.buffer.size(), mesh.layout.0.layout().array_stride, ix.as_ref().map(|(ix, f)| (ix.range.clone(), *f)));
+            eprintln!("raea rt: blas {id:?}: vertices {:?} of a {}-byte buffer, stride {stride}, indices {:?}", v.range, v.buffer.size(), ix.as_ref().map(|(ix, f)| (ix.range.clone(), *f)));
         }
-        made.push((id, v, ix, size, mesh.layout.0.layout().array_stride));
+        made.push((id, v, ix, size, stride));
     }
     if made.is_empty() {
         return;
@@ -286,7 +301,7 @@ pub fn debug_once(what: &str) {
 /// will keep what a hit on it sees.
 fn build_tlas(mut commands: Commands, instances: Option<Res<Instances>>, blases: Res<Blases>, scene: Option<ResMut<Scene>>, mut held: Local<Held>, device: Res<RenderDevice>, queue: Res<RenderQueue>) {
     let Some(instances) = instances else { return };
-    if !device.features().contains(WgpuFeatures::EXPERIMENTAL_RAY_QUERY) {
+    if bvh::soft(&device) {
         return;
     }
     let t0 = std::time::Instant::now();
@@ -295,27 +310,15 @@ fn build_tlas(mut commands: Commands, instances: Option<Res<Instances>>, blases:
     for i in &instances.0 {
         if blases.0.contains_key(&i.0) { with.push(i) } else { without.push(i) }
     }
-    let now: Vec<(AssetId<Mesh>, [f32; 12], u8)> = with.iter().map(|(id, m, mask, _)| (*id, m.transpose().to_cols_array()[..12].try_into().unwrap(), *mask)).collect();
+    let now: Vec<(AssetId<Mesh>, [f32; 12], u8)> = with.iter().copied().map(held_key).collect();
     let recs: Vec<records::Record> = with.iter().map(|(.., r)| *r).collect();
     if debugging() {
         for (id, ..) in without {
             eprintln!("raea rt: no BLAS for {id:?}");
         }
     }
-    // the records in the TLAS's order, written when they change: a material can change with no instance moving
-    if held.records != recs || held.record_buf.is_none() {
-        if held.record_buf.as_ref().is_none_or(|b| b.size() / 32 < recs.len() as u64) {
-            let n = (recs.len() * 3 / 2).max(64) as u64;
-            let b = device.create_buffer(&BufferDescriptor { label: Some("raea rt records"), size: n * 32, usage: BufferUsages::STORAGE | BufferUsages::COPY_DST, mapped_at_creation: false });
-            commands.insert_resource(Records(b.clone()));
-            held.record_buf = Some(b);
-        }
-        let bytes: Vec<u8> = recs.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
-        if let (false, Some(b)) = (bytes.is_empty(), held.record_buf.as_ref()) {
-            queue.write_buffer(b, 0, &bytes);
-        }
-        held.records = recs;
-    }
+    let held = &mut *held;
+    records::keep(&mut commands, &mut held.records, &mut held.record_buf, recs, &device, &queue);
     if scene.is_some() && now == held.instances && held.batches == blases.1 {
         spent(1, t0);
         return;
