@@ -14912,9 +14912,6 @@ dependencies = [
  "image",
  "raea-io-media",
  "raea-sys-footage",
- "raea-sys-layout",
- "raea-sys-perceive",
- "raea-sys-song",
  "raea-sys-vision",
  "serde_json",
 ]
@@ -15884,16 +15881,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-sys-damage"
-version = "0.1.0"
-dependencies = [
- "parry3d",
- "raea-core-ease",
- "raea-sys-touch",
- "rayon",
-]
-
-[[package]]
 name = "raea-sys-engine-shaders"
 version = "0.1.0"
 dependencies = [
@@ -16041,12 +16028,14 @@ dependencies = [
 name = "raea-sys-footage"
 version = "0.1.0"
 dependencies = [
+ "deep_filter",
  "dunce",
  "image",
+ "ndarray 0.15.6",
+ "ort",
  "raea-io-home",
  "raea-io-media",
- "raea-sys-layout",
- "raea-sys-song",
+ "raea-io-trace",
  "raea-sys-vision",
  "serde",
  "serde_json",
@@ -16063,7 +16052,6 @@ dependencies = [
  "raea-core-tables",
  "raea-io-media",
  "raea-sys-layers",
- "raea-sys-shots",
  "serde_json",
  "wgpu",
 ]
@@ -16213,14 +16201,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-sys-layout"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "raea-sys-light-meter"
 version = "0.1.0"
 dependencies = [
@@ -16337,27 +16317,8 @@ dependencies = [
  "raea-io-home",
  "raea-io-media",
  "raea-io-trace",
- "raea-sys-mix-device",
- "raea-sys-mix-level",
  "raea-sys-tone",
  "serde_json",
-]
-
-[[package]]
-name = "raea-sys-mix-device"
-version = "0.1.0"
-dependencies = [
- "audioadapter-buffers",
- "cpal 0.15.3",
- "firewheel",
- "raea-io-trace",
-]
-
-[[package]]
-name = "raea-sys-mix-level"
-version = "0.1.0"
-dependencies = [
- "raea-io-media",
 ]
 
 [[package]]
@@ -16406,53 +16367,30 @@ name = "raea-sys-page"
 version = "0.1.0"
 dependencies = [
  "anyrender",
+ "base64 0.22.1",
  "bevy",
  "blitz-dom",
  "blitz-html",
  "blitz-paint",
  "blitz-traits",
  "color",
+ "dunce",
  "parley",
+ "percent-encoding",
  "raea-core-facts",
  "raea-core-wire",
  "raea-gpu-device",
+ "raea-io-net",
  "raea-io-trace",
+ "raea-sys-canvas",
  "raea-sys-filters",
  "raea-sys-fonts",
  "raea-sys-image",
- "raea-sys-page-net",
- "raea-sys-page-ops",
- "serde_json",
- "vello",
- "wgpu",
-]
-
-[[package]]
-name = "raea-sys-page-net"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "bevy",
- "blitz-dom",
- "blitz-traits",
- "dunce",
- "percent-encoding",
- "raea-io-net",
- "raea-sys-image",
- "serde_json",
- "url",
-]
-
-[[package]]
-name = "raea-sys-page-ops"
-version = "0.1.0"
-dependencies = [
- "blitz-dom",
- "raea-core-wire",
- "raea-sys-canvas",
  "serde_json",
  "stylo",
+ "url",
  "vello",
+ "wgpu",
 ]
 
 [[package]]
@@ -16461,19 +16399,6 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "serde_json",
-]
-
-[[package]]
-name = "raea-sys-perceive"
-version = "0.1.0"
-dependencies = [
- "image",
- "ocrs",
- "raea-io-home",
- "raea-sys-layout",
- "raea-sys-vision",
- "rten",
- "rten-tensor",
 ]
 
 [[package]]
@@ -16521,14 +16446,6 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "wgpu",
-]
-
-[[package]]
-name = "raea-sys-runoff"
-version = "0.1.0"
-dependencies = [
- "parry3d",
- "rayon",
 ]
 
 [[package]]
@@ -16580,28 +16497,6 @@ name = "raea-sys-share"
 version = "0.1.0"
 dependencies = [
  "bevy",
-]
-
-[[package]]
-name = "raea-sys-shots"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "raea-core-program",
-]
-
-[[package]]
-name = "raea-sys-song"
-version = "0.1.0"
-dependencies = [
- "deep_filter",
- "ndarray 0.15.6",
- "ort",
- "raea-io-home",
- "raea-io-media",
- "raea-io-trace",
- "raea-sys-vision",
- "serde_json",
 ]
 
 [[package]]
@@ -16700,13 +16595,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "raea-sys-touch"
-version = "0.1.0"
-dependencies = [
- "parry3d",
-]
-
-[[package]]
 name = "raea-sys-tweak"
 version = "0.1.0"
 dependencies = [
@@ -16735,9 +16623,11 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-vision",
+ "ocrs",
  "raea-io-home",
  "raea-io-media",
- "raea-sys-layout",
+ "rten",
+ "rten-tensor",
  "serde",
  "serde_json",
 ]
@@ -16759,12 +16649,10 @@ version = "0.1.0"
 dependencies = [
  "image",
  "parry3d",
+ "raea-core-ease",
  "raea-sys-atlas",
- "raea-sys-damage",
  "raea-sys-exposure",
  "raea-sys-glb",
- "raea-sys-runoff",
- "raea-sys-touch",
  "rayon",
  "serde_json",
  "sha2 0.10.9",
