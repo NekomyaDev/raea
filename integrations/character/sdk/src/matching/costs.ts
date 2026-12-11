@@ -9,7 +9,7 @@ export const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] 
 
 export const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
 
-/** A state to move in: a style's name (100STYLE's: "Old", "LimpLeft") or a state's (`STATES`: "sad", "tired"), a mix
+/** A state to move in: a style's name (the first word of a library clip's name: "Old", "LimpLeft") or a state's (`STATES`: "sad", "tired"), a mix
  * of them by weight ({ Depressed: 0.6, LimpLeft: 0.8 }), or some STATE measurements (a style's own numbers). */
 export type MotionState = string | Record<string, number> | Partial<StyleVector>;
 
@@ -23,8 +23,10 @@ export function stateMix(s: MotionState): Record<string, number> | null {
   return out;
 }
 
-/** a clip's style label: 100STYLE's clips are STYLE_MOVE; CMU's (c07_01) are unlabelled, taken as neutral */
-export const labelOf = (name: string) => (/^c\d+_\d+$/.test(name) ? "" : name.split("_")[0]);
+/** a clip's style label: a clip named Style_what, its style capitalised (a Kimodo clip asked for in that style and
+ * named so: Old_walk, LimpLeft_turn), is in Style; any other name is unlabelled, taken as neutral, so Kimodo's own
+ * lowercase names (turn_and_sit) never read as a style */
+export const labelOf = (name: string) => /^[A-Z][A-Za-z0-9]*_/.test(name) ? name.slice(0, name.indexOf("_")) : "";
 
 /** A state as the library's z-scores (NaN where it doesn't say). */
 export function stateQuery(lib: MotionLibrary, s: MotionState, moving?: boolean): Float32Array | undefined {

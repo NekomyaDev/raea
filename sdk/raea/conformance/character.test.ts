@@ -1,11 +1,11 @@
 // raea/character, clip and matching under plain bun: the skeleton's forward kinematics, the goals landing
 // where they are sent, clips surviving their file format, routes keeping clear, and a performance being a pure
-// function of its inputs. The skeleton is a small stand-in on SOMA's joints (stick.ts); the tests name joints the old
-// game_engine way in places, which `joint` finds on a SOMA body.
+// function of its inputs. The skeleton is a small stand-in on SOMA's joints (stick.ts).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { BevyApp } from "raea/bevy";
-import { B, captured, joint, oldName, somaName, flatHand, withFingers, len, lookAt, palmAt, plant, pose, qaxis, qrot, reach, rest, softElbows, sub, twoBone, type Skeleton } from "raea/character";
-import { readBvh, readClips, retarget, writeClips } from "raea/clip";
+import { B, captured, clipOfTurns, joint, flatHand, withFingers, len, lookAt, palmAt, plant, pose, qaxis, qmul, qrot, reach, registerBody, rest, softElbows, sub, twoBone, type Skeleton } from "raea/character";
+import { readClips, writeClips } from "raea/clip";
+import { tagsOf } from "@raea/character/clips";
 import { before, libraryPose, libraryTable, mirror, motionLibrary, perform, planFloor, route, stateMix, through, walkPlan } from "raea/matching";
 import { applyEffect, clipMeans, learnEffect, mirrorEffect, mixEffects } from "raea/effects";
 import { styleOf } from "raea/style";
@@ -15,20 +15,22 @@ import { motionLint } from "raea/lint";
 import { obstacleDistance } from "raea/things";
 import { defineRoom, type LaidRun, type Plan } from "raea/room";
 import type { Vec3 } from "../src/3d";
-import { mirrorX, names, skel, stickBvh } from "./stick";
+import { mirrorX, names, skel, stickClip } from "./stick";
 
 const at = (n: string) => joint(skel, n);
 const near = (a: Vec3, b: Vec3, tol: number) => expect(len(sub(a, b))).toBeLessThan(tol);
 
 describe("the skeleton", () => {
-  test("a joint is found by its SOMA name or its old one, and the two names turn into each other", () => {
+  test("a joint is found by its SOMA name; a body on the old game_engine rig, or named as CMU's, is refused", () => {
     expect(names.indexOf(B.thigh("L"))).toBeGreaterThan(0);
-    for (const [old, soma] of [["pelvis", "Hips"], ["spine_03", "Chest"], ["thigh_l", "LeftLeg"], ["calf_r", "RightShin"], ["ball_l", "LeftToeBase"], ["thumb_01_l", "LeftHandThumb1"], ["index_01_r", "RightHandIndex2"], ["pinky_03_l", "LeftHandPinky4"]]) {
-      expect(at(old)).toBe(at(soma));
-      expect(somaName(old)).toBe(soma);
-      expect(oldName(soma)).toBe(old);
-    }
+    expect(at("LeftHandIndex2")).toBe(at(B.finger("index", 1, "L")));
+    expect(() => at("thigh_l")).toThrow(/no joint thigh_l/);
     expect(names.length).toBe(captured(skel) + 30);
+    const old = { ...skel, name: "turbo", joints: [{ ...skel.joints[0], name: "pelvis" }, { ...skel.joints[1], name: "thigh_l" }] };
+    expect(() => joint(old, "Hips")).toThrow(/game_engine rig/);
+    // and drawing it at rest, which names no joint, or registering it is refused the same way, not a crash later
+    expect(() => pose(old, rest(old))).toThrow(/game_engine rig/);
+    expect(() => registerBody({ ...old })).toThrow(/game_engine rig/);
     expect(() => joint({ ...skel, joints: [{ ...skel.joints[0], name: "LeftUpLeg" }] }, "LeftLeg")).toThrow(/CMU/);
   });
   test("at rest every joint is at its head", () => {
@@ -37,23 +39,23 @@ describe("the skeleton", () => {
   });
   test("a turn at the shoulder carries the arm round it", () => {
     const p = rest(skel);
-    p.turns[at("upperarm_l")] = qaxis([0, 0, 1], -Math.PI / 2); // the left arm down
+    p.turns[at(B.upperarm("L"))] = qaxis([0, 0, 1], -Math.PI / 2); // the left arm down
     const w = pose(skel, p);
-    near(w.pos[at("hand_l")], [0.12, 0.98 - 0.42, 0], 1e-9);
+    near(w.pos[at(B.hand("L"))], [0.12, 0.98 - 0.42, 0], 1e-9);
   });
   test("a mirrored pose mirrors the joints", () => {
     const p = rest(skel);
-    p.turns[at("upperarm_l")] = qaxis([0, 0, 1], -1);
+    p.turns[at(B.upperarm("L"))] = qaxis([0, 0, 1], -1);
     const w = pose(skel, p), m = pose(skel, mirror(skel, p));
-    near(m.pos[at("hand_r")], mirrorX(w.pos[at("hand_l")]), 1e-9);
+    near(m.pos[at(B.hand("R"))], mirrorX(w.pos[at(B.hand("L"))]), 1e-9);
   });
 });
 
 describe("goals", () => {
   test("twoBone brings the wrist to a point in reach", () => {
     const target: Vec3 = [0.3, 0.75, 0.25];
-    const w = pose(skel, twoBone(skel, rest(skel), ["upperarm_l", "lowerarm_l", "hand_l"], target, [0, -1, 0]));
-    near(w.pos[at("hand_l")], target, 1e-3);
+    const w = pose(skel, twoBone(skel, rest(skel), [B.upperarm("L"), B.lowerarm("L"), B.hand("L")], target, [0, -1, 0]));
+    near(w.pos[at(B.hand("L"))], target, 1e-3);
   });
   test("a limb never locks straight: out of reach it stops short, and a straight limb bends its own way", () => {
     const bend = (p: ReturnType<typeof rest>, a: string, b: string, c: string) => {
@@ -61,19 +63,19 @@ describe("goals", () => {
       return (Math.acos((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / len(u) / len(v)) * 180) / Math.PI;
     };
     // a wrist sent a metre out: the elbow still about 11° bent
-    const far = twoBone(skel, rest(skel), ["upperarm_l", "lowerarm_l", "hand_l"], [1.2, 0.98, 0]);
-    expect(bend(far, "upperarm_l", "lowerarm_l", "hand_l")).toBeGreaterThan(9);
+    const far = twoBone(skel, rest(skel), [B.upperarm("L"), B.lowerarm("L"), B.hand("L")], [1.2, 0.98, 0]);
+    expect(bend(far, B.upperarm("L"), B.lowerarm("L"), B.hand("L"))).toBeGreaterThan(9);
     // an ankle pulled a little up from a straight leg: the knee goes ahead, not out or back
-    const w = pose(skel, twoBone(skel, rest(skel), ["thigh_l", "calf_l", "foot_l"], [0.1, 0.12, 0]));
-    const knee = w.pos[at("calf_l")];
+    const w = pose(skel, twoBone(skel, rest(skel), [B.thigh("L"), B.calf("L"), B.foot("L")], [0.1, 0.12, 0]));
+    const knee = w.pos[at(B.calf("L"))];
     expect(knee[2]).toBeGreaterThan(0.05);
     // a straight arm relaxed to 12°, one bent 30° left alone
-    expect(bend(softElbows(skel, rest(skel)), "upperarm_l", "lowerarm_l", "hand_l")).toBeCloseTo(12, 0);
+    expect(bend(softElbows(skel, rest(skel)), B.upperarm("L"), B.lowerarm("L"), B.hand("L"))).toBeCloseTo(12, 0);
     const bent = rest(skel);
-    bent.turns[at("lowerarm_l")] = qaxis([0, 1, 0], -(30 * Math.PI) / 180);
-    expect(bend(softElbows(skel, bent), "upperarm_l", "lowerarm_l", "hand_l")).toBeCloseTo(30, 1);
+    bent.turns[at(B.lowerarm("L"))] = qaxis([0, 1, 0], -(30 * Math.PI) / 180);
+    expect(bend(softElbows(skel, bent), B.upperarm("L"), B.lowerarm("L"), B.hand("L"))).toBeCloseTo(30, 1);
     // relaxing bends the forearm ahead of the body
-    expect(pose(skel, softElbows(skel, rest(skel))).pos[at("hand_l")][2]).toBeGreaterThan(0.02);
+    expect(pose(skel, softElbows(skel, rest(skel))).pos[at(B.hand("L"))][2]).toBeGreaterThan(0.02);
   });
   test("reach lays the hand flat and puts the palm on the point", () => {
     const target: Vec3 = [0.25, 0.7, 0.3];
@@ -82,19 +84,19 @@ describe("goals", () => {
     // the palm resting on the point: its middle half a hand's thickness over it
     near(palmAt(skel, w, "L"), [target[0], target[1] + 0.009 * skel.height, target[2]], 2e-3);
     // the fingers ahead and level
-    const f = sub(w.pos[at("middle_01_l")], w.pos[at("hand_l")]);
+    const f = sub(w.pos[at(B.finger("middle", 1, "L"))], w.pos[at(B.hand("L"))]);
     expect(f[2] / len(f)).toBeGreaterThan(0.99);
     void flatHand;
   });
   test("a planted foot's ankle stands over its spot at its height", () => {
     // on a step 10 cm up, a little ahead
     const w = pose(skel, plant(skel, rest(skel), "L", { at: [0.1, 0.1, 0.1] }));
-    near(w.pos[at("foot_l")], [0.1, 0.16, 0.1], 1e-3);
+    near(w.pos[at(B.foot("L"))], [0.1, 0.16, 0.1], 1e-3);
   });
   test("lookAt turns the face to the target", () => {
     const target: Vec3 = [1, 1.14, 1];
     const w = pose(skel, lookAt(skel, rest(skel), target));
-    const h = at("head");
+    const h = at(B.head);
     const fwd = qrot(w.rot[h], [0, 0, 1]);
     const eyes = sub(w.pos[h], qrot(w.rot[h], sub(skel.joints[h].head, skel.landmarks.eyes)));
     const want = sub(target, eyes);
@@ -103,14 +105,8 @@ describe("goals", () => {
 });
 
 describe("clips", () => {
-  const b = readBvh(stickBvh(361));
-  const clip = retarget(skel, b, { name: "walk" });
-  test("a BVH reads its joints and frames", () => {
-    expect(b.joints.length).toBe(skel.joints.length);
-    expect(b.frames.length).toBe(361);
-  });
-  test("retargeting onto the same skeleton keeps the walk's pace", () => {
-    // (3 s at 30 fps, both ends: a BVH's T-pose frames are trimmed by pose, not by a skipped first frame)
+  const clip = stickClip("walk", 3);
+  test("a clip plays its walk at its pace", () => {
     expect(clip.frames).toBe(91);
     const d = clip.root[(clip.frames - 1) * 3 + 2] - clip.root[2];
     expect(d / ((clip.frames - 1) / 30)).toBeCloseTo(1.1, 2);
@@ -121,6 +117,27 @@ describe("clips", () => {
     let err = 0;
     for (let i = 0; i < clip.turns.length; i++) err = Math.max(err, Math.abs(Math.abs(back.turns[i]) - Math.abs(clip.turns[i])));
     expect(err).toBeLessThan(2e-4);
+  });
+  test("a Kimodo clip's prompt gives its tags, and its source one of its own", () => {
+    expect(tagsOf("A person carries a heavy box across the room").sort()).toEqual(["box", "carry", "heavy", "kimodo"]);
+    expect(tagsOf("A person sits down on a chair", "mine")).toEqual(["sit"]);
+  });
+  test("a motion given as SOMA turns (Kimodo's) is the clip it was made from", () => {
+    // each joint's world turn from the clip's own frames, as Kimodo writes them (the stick is bound in its T-pose)
+    const n = captured(skel), names = skel.joints.slice(0, n).map((j) => j.name);
+    const at = (f: number) => clip.turns.subarray(f * n * 4, (f + 1) * n * 4);
+    const turns = Array.from({ length: clip.frames }, (_, f) => names.map((_, i) => [...at(f).subarray(i * 4, i * 4 + 4)] as [number, number, number, number]));
+    const world = turns.map((fr) => { const w: [number, number, number, number][] = []; fr.forEach((q, i) => (w[i] = skel.joints[i].parent >= 0 ? qmul(w[skel.joints[i].parent], q) : q)); return w; });
+    const root = Array.from({ length: clip.frames }, (_, f) => [...clip.root.subarray(f * 3, f * 3 + 3)] as Vec3);
+    // a joint left out (the chest, which this walk doesn't turn) rides its parent
+    const back = clipOfTurns(skel, "walk", { fps: 30, names: names.filter((j) => j !== "Chest"), root, turns: world.map((w) => w.filter((_, i) => names[i] !== "Chest")) });
+    expect(back.frames).toBe(clip.frames);
+    let err = 0;
+    for (let f = 0; f < clip.frames; f++) {
+      const a = pose(skel, { root: root[f], turns: turns[f] }), b = pose(skel, { root: [...back.root.subarray(f * 3, f * 3 + 3)] as Vec3, turns: Array.from({ length: n }, (_, i) => [...back.turns.subarray((f * n + i) * 4, (f * n + i) * 4 + 4)] as [number, number, number, number]) });
+      for (let i = 0; i < n; i++) err = Math.max(err, len(sub(a.pos[i], b.pos[i])));
+    }
+    expect(err).toBeLessThan(1e-5);
   });
 });
 
@@ -138,7 +155,7 @@ describe("routes and performances", () => {
     }
   });
   test("a performance arrives where it is sent and is the same every time", () => {
-    const walk = retarget(skel, readBvh(stickBvh(1201)), { name: "walk" }), stand = retarget(skel, readBvh(stickBvh(361, 120, true)), { name: "stand" });
+    const walk = stickClip("walk", 10), stand = stickClip("stand", 3, true);
     const clips = readClips(JSON.parse(JSON.stringify(writeClips(skel, [walk, stand]))));
     const lib = motionLibrary(skel, clips);
     const spec = { at: [0, 0, 0] as Vec3, facing: 0, steps: [{ walk: [[0, 0], [0, 2.5]] as [number, number][] }, { wait: 0.5 }] };
@@ -148,7 +165,7 @@ describe("routes and performances", () => {
     expect(JSON.stringify(a.pose(40))).toBe(JSON.stringify(b.pose(40)));
   });
   test("planted feet stay put while they stand, and a walk asked faster than the library's skates less for the pace match", () => {
-    const walk = retarget(skel, readBvh(stickBvh(1201)), { name: "walk" }), stand = retarget(skel, readBvh(stickBvh(361, 120, true)), { name: "stand" });
+    const walk = stickClip("walk", 10), stand = stickClip("stand", 3, true);
     const lib = motionLibrary(skel, readClips(JSON.parse(JSON.stringify(writeClips(skel, [walk, stand])))));
     const spec = { at: [0, 0, 0] as Vec3, facing: 0, steps: [{ walk: [[0, 0], [0, 3], [2, 4]] as [number, number][], speed: 1.2 }, { wait: 0.5 }] };
     const free = perform(lib, spec, { pin: false, gaze: false }), planted = perform(lib, spec, { gaze: false, trace: true, quiet: true });
@@ -176,7 +193,7 @@ describe("routes and performances", () => {
 });
 
 describe("the library's table, styles and effects", () => {
-  const walk = retarget(skel, readBvh(stickBvh(1201)), { name: "walk" }), stand = retarget(skel, readBvh(stickBvh(361, 120, true)), { name: "stand" });
+  const walk = stickClip("walk", 10), stand = stickClip("stand", 3, true);
   const clips = readClips(JSON.parse(JSON.stringify(writeClips(skel, [walk, stand]))));
   test("a stored table loads the library it was written from", () => {
     const a = motionLibrary(skel, clips, { weights: { feet: 0.7 } });
@@ -207,7 +224,7 @@ describe("the library's table, styles and effects", () => {
     expect(mirrorEffect(skel, mirrorEffect(skel, e)).posture).toEqual(e.posture);
   });
   test("an act step plays its clip with its anchor over the spot, along the way it faces", () => {
-    const hop = retarget(skel, readBvh(stickBvh(481)), { name: "hop" });
+    const hop = stickClip("hop", 4);
     const cl = readClips(JSON.parse(JSON.stringify(writeClips(skel, [walk, stand, hop]))));
     const lib = motionLibrary(skel, cl, { locomotion: ["walk", "stand"], actions: ["hop"] });
     const p = perform(lib, { at: [0, 0, 0], facing: Math.PI / 2, steps: [
@@ -239,7 +256,7 @@ describe("the library's table, styles and effects", () => {
 
 describe("items", () => {
   test("a thing picked up is in hand while held and ends where it is put down", () => {
-    const walk = retarget(skel, readBvh(stickBvh(1201)), { name: "walk" }), stand = retarget(skel, readBvh(stickBvh(361, 120, true)), { name: "stand" });
+    const walk = stickClip("walk", 10), stand = stickClip("stand", 3, true);
     const lib = motionLibrary(skel, readClips(JSON.parse(JSON.stringify(writeClips(skel, [walk, stand])))));
     const items = { cup: { at: [1.2, 0.55, 0.3] as Vec3, size: [0.07, 0.09, 0.07] as Vec3 } };
     const plan = planItems(lib, { at: [0, 0, 0], facing: Math.PI / 2 }, items, [{ pick: "cup" }, { place: "cup", at: [0.2, 0.7, 2] }]);
@@ -255,7 +272,7 @@ describe("items", () => {
     expect(live.held("cup", live.frames - 1)).toBe(false);
   });
   const itemLib = () => {
-    const walk = retarget(skel, readBvh(stickBvh(1201)), { name: "walk" }), stand = retarget(skel, readBvh(stickBvh(361, 120, true)), { name: "stand" });
+    const walk = stickClip("walk", 10), stand = stickClip("stand", 3, true);
     return motionLibrary(skel, readClips(JSON.parse(JSON.stringify(writeClips(skel, [walk, stand])))));
   };
   test("a thrown thing lands where it was thrown, a ball in a bin stays there, a dropped thing falls onto what is under it", () => {
@@ -359,7 +376,7 @@ describe("CharacterPlugin", () => {
 
   test("a goal on an entity is performed by the plugin: its pose each frame is the performance's, and so are its joints", async () => {
     const { CharacterPlugin, CharacterPose, goal, poseAt, registerMotion } = await import("@raea/character/plugin");
-    const walk = retarget(skel, readBvh(stickBvh(1201)), { name: "walk" }), stand = retarget(skel, readBvh(stickBvh(361, 120, true)), { name: "stand" });
+    const walk = stickClip("walk", 10), stand = stickClip("stand", 3, true);
     const lib = motionLibrary(skel, readClips(JSON.parse(JSON.stringify(writeClips(skel, [walk, stand])))));
     registerMotion("stick", lib);
     const spec = { at: [0, 0, 0] as Vec3, facing: 0, steps: [{ walk: [[0, 0], [0, 2.5]] as [number, number][] }, { wait: 0.5 }] };

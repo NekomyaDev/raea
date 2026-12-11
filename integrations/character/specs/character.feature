@@ -20,12 +20,12 @@ Feature: The character SDK as one system: SOMA bodies, Kimodo motion, generated 
 
   Body. Every person is SOMA (NVlabs SOMA-X, Apache-2.0): one skeleton of 78 joints and 32 twist helpers the
   engine sets, one body folder for a person or a creature (skeleton.json, body.glb, parts; CH2), builds from
-  SOMA's shape model. The bodies on the old game_engine rig only play until they are retired (CH1, CH1a).
+  SOMA's shape model. A body on the old game_engine rig is refused with a message to make it again (CH1, CH1a).
 
   Motion. At run time a body only plays clips, chosen by motion matching from a library on SOMA's skeleton, on the
-  user's own machine, so a render and live play give the same frames (CH10, CH14a). Clips come from captures first
-  (ACCAD and Quaternius, moved onto SOMA once) and from Kimodo where no capture exists, made when a project is
-  built, in the cloud: between two poses with no text today (CH15a: "turn and sit", "rise and walk off"), from a
+  user's own machine, so a render and live play give the same frames (CH10, CH14a). Clips come from Kimodo, on
+  SOMA's own skeleton, so nothing is retargeted (12-10: the capture imports and the retargeting onto MakeHuman's rig
+  are deleted; sdk/raea/tools/library.ts kimodo puts Kimodo's clips in a library). They are made between two poses with no text today (CH15a: "turn and sit", "rise and walk off"), from a
   line of text once its encoder's licence is granted (CH11). A generated clip is judged by the checks that judge
   captures before it is kept (CH13). Locomotion is that matcher following a path, its stops landing on their marks.
 
@@ -80,15 +80,15 @@ Feature: The character SDK as one system: SOMA bodies, Kimodo motion, generated 
       # 11-15. integrations/character/sdk's bones.ts `B` (the one place the SDK takes joint names from) gives SOMA's names:
       # Hips, Spine1, Spine2, Chest, Neck1, Head, LeftShoulder, LeftArm, LeftForeArm, LeftHand, LeftLeg,
       # LeftShin, LeftFoot, LeftToeBase, and a finger's phalanges 1 to 3 as SOMA's 2 to 4 (its 1 is the bone in
-      # the palm; the thumb's are 1 to 3). A body made on the old rig (turbo, teal, the PSX people) still loads:
-      # `joint` finds a SOMA name on it by its old one, the name helpers (side, mirror, finger) read both, and
-      # a BVH map keyed by old names still maps. That fallback is the only place the old names stay, and it goes
-      # with the last old body (CH1's last line). integrations/character/crates/body's `Skeleton::joint` reads a SOMA name on an old
-      # body the same way. A body named as CMU or Mixamo name theirs (LeftUpLeg, with LeftLeg the shin, which is
-      # SOMA's thigh) is refused with a message rather than read wrong; the gitignored local "kid" example is
-      # one. The conformance tests' stick body is on SOMA's names; 27 of the character test's 29 pass, the 2
-      # that fail failing the same way on the code before the change (a buckle on a planted knee, a dropped box).
-      Then the SDK names SOMA's joints, and the bodies on the old rig still play until they are retired
+      # the palm; the thumb's are 1 to 3). 12-10 (Shane, untangle 3.5: SOMA is the only rig): the fallback that let
+      # a body made on the old rig (turbo, teal, the PSX people, Anny's) still load is gone with those bodies:
+      # `joint` reads SOMA's names only, the name helpers (side, mirror, finger) read SOMA's form only, and a body
+      # on the game_engine rig (pelvis, thigh_l) is refused with a message saying to make it again on SOMA. A body
+      # named as CMU or Mixamo name theirs (LeftUpLeg, with LeftLeg the shin, which is SOMA's thigh) is refused
+      # too. The Anny maker (sdk/raea/tools/anny/character.py), which made game_engine bodies, is deleted. The
+      # conformance tests' stick body is on SOMA's names; 26 of the character test's 28 pass, the 2 that fail
+      # failing the same way before the change (a buckle on a planted knee, a dropped box).
+      Then the SDK names SOMA's joints only, and a body on the old rig is refused with a message
 
     Scenario: CH2. A body folder is the same for a person and a creature
       Given a folder with skeleton.json (name, rig, height, joints by name with parent and rest place, landmarks,
@@ -156,18 +156,19 @@ Feature: The character SDK as one system: SOMA bodies, Kimodo motion, generated 
       Then `raea gen` returns a clip in CH10's format, with its provenance, checked by CH13 before it is kept
       And the cost of a clip and the time it took are logged with it
 
-    Scenario: CH12. The library: captures first, generated where there is none
-      # docs/character.md's layer 2 and its 29 situations stand. Principle 1 stands too: a capture is the
-      # ceiling, so a situation that has a good capture keeps it (retargeted to SOMA once, offline).
-      Then each situation lists its clips, and a situation with no capture (the ones character.md asks for: turn
-        and sit, sit back, rise and walk off, pick from the floor, carry, set down) is filled by Kimodo
+    Scenario: CH12. The library: Kimodo's clips on SOMA
+      # docs/character.md's layer 2 and its 29 situations stand. Principle 1 (a capture is the ceiling) was
+      # dropped 12-10: Shane chose SOMA only, the capture imports and their retargeting are deleted, and every
+      # clip is Kimodo's, on SOMA's skeleton (sdk/raea/tools/library.ts kimodo, then index, tables, styles, db).
+      # Open: the library itself, a Kimodo run per situation.
+      Then each situation lists its clips, every one made by Kimodo (the ones character.md asks for too: turn
+        and sit, sit back, rise and walk off, pick from the floor, carry, set down)
       And all people share one library, since they share one skeleton; a body of other proportions plays it at
         the same Froude number
 
     Scenario: CH13. A generated clip earns its place
-      Then a clip enters the library only after the detectors that judge captures have judged it: joint limits,
-        self overlap, foot slide against its own contacts, pops, and its style vector beside the situation's
-        captures
+      Then a clip enters the library only after the motion detectors have judged it: joint limits, self overlap,
+        foot slide against its own contacts, pops, and its style vector beside the situation's other clips
       And what fails is kept out and counted, so the pass rate of each source is a number
 
     @done
@@ -182,8 +183,10 @@ Feature: The character SDK as one system: SOMA bodies, Kimodo motion, generated 
       # 17 mm at worst (8 mm on the old rig's own suite), no joint past a limit, drawn on SOMA's body with the
       # twist joints set (raea/character `withTwists`). 23 of the SDK's 27 tests pass; the four that don't are
       # the hand layer (the cup grasp, hands in the lap, finger IK), which needs SOMA's fingers and a shell.
-      # Not moved yet: the old SDK (integrations/character/sdk: its matcher, items, ragdoll), the arms and hands in Rust
-      # (integrations/character/crates/grab's takes name the old joints), and the turbo suite's cases as checks.
+      # Not moved then: the old SDK (integrations/character/sdk: its matcher, items, ragdoll), the arms and hands in
+      # Rust and the turbo suite's cases as checks. 12-10: the SDK and the Rust crates read SOMA's joints only, and the
+      # captures moved over (resoma.ts) are gone with the retargeting; the library is to be made again from Kimodo
+      # (CH12).
       Then a body on SOMA walks where a path says from the library's captures
 
     Scenario: CH14. Locomotion is motion matching over that library
@@ -839,7 +842,7 @@ Feature: The character SDK as one system: SOMA bodies, Kimodo motion, generated 
       Then a garment's faults in motion are numbers, by joint
 
     Scenario: CH46. Checked like motion is
-      Then a dressed body is run through the library's captures and measured: skin showing through cloth, cloth
+      Then a dressed body is run through the library's clips and measured: skin showing through cloth, cloth
         through cloth, and edges stretched past a limit, per garment
 
     @done

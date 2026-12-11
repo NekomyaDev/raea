@@ -14,8 +14,8 @@ Feature: Drawn characters: a drawing becomes a raea character that looks like th
   - A mesh carved from the splat with vertex colours never looked like the drawing, whatever was done to it. The
     splat does. So the splat is what is seen, and a mesh carved from it is the hidden driver: it carries the
     skeleton's weights, the cloth and the face's units, and is never drawn.
-  - MakeHuman's game_engine rig is the API layer only: the same joints, each off its parent in the rig's own rest
-    direction, at the DRAWN figure's distances. Reshaping MakeHuman's body to the figure and drawing that was
+  - MakeHuman's game_engine rig was the API layer only (SOMA's skeleton since 12-10, the same way): the same joints,
+    each off its parent in the rig's own rest direction, at the DRAWN figure's distances. Reshaping MakeHuman's body to the figure and drawing that was
     rejected twice.
   - The yardstick is an overlay, not an opinion: the character posed as drawn, through the pose guide's camera,
     laid over the drawing (outline overlap). Pieces assembled from layer drawings scored 0.73; the final drawing's
@@ -55,11 +55,12 @@ Feature: Drawn characters: a drawing becomes a raea character that looks like th
 
     @needs:DC2
     Scenario: DC3. The face's controls on a splat
-      # MakeHuman's 34 expression units were carried onto a drawn head once already (the fitted MakeHuman face laid
-      # on the character's, each point taking the unit's movement at its place): they moved a mesh. A splat needs
-      # the same movement a Gaussian, and a mouth that opens onto something.
-      Given a splat body whose head carries the expression units as movements a Gaussian
-      When `face={{ smile: 1 }}` (any unit or preset) is set
+      # A face is its head's: the generated head (character.feature CH20) carries its named expressions as morph
+      # targets, set through the head part's `morphs`. They move a mesh. A splat needs the same movement a
+      # Gaussian, and a mouth that opens onto something. (MakeHuman's 34 psx expression units, which a drawn head
+      # once carried, were deleted with the game_engine rig, 12-10.)
+      Given a splat body whose head carries the head's expressions as movements a Gaussian
+      When a head expression is set (`morphs={{ smile: 1 }}` on the head part)
       Then the Gaussians of the face move by it, on top of the pose
       And an open mouth shows teeth, a tongue and a dark inside, a closed eye a lid, none of them stretched paint
 
