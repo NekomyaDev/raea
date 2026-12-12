@@ -456,7 +456,10 @@ fn trace_rays(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= 3u * n) {
         return;
     }
-    let at = 4u * (id.x / 3u) + id.x % 3u;
+    // a kind at a time (every cell's sun ray, then lamp rays, then bounces), so a warp's rays ask the same question of
+    // the scene: R5 measured it 12% faster than a cell's three rays together in the trailer room, 22% on lightbench
+    // (raea's own tracer, A10). Sorting the cells by where their rays start and which way they bounce didn't pay.
+    let at = 4u * (id.x % n) + id.x / n;
     wave_hits[at] = trace_ray(rays[at]);
 }
 
