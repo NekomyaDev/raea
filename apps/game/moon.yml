@@ -1,4 +1,5 @@
+# B045: a deployable (its binary) and a verb the CLI uses (a base) in one crate, until they are split
 id: "raea-app-game"
 language: "rust"
 layer: "application"
-tags: [apps]
+tags: [apps, project, base, public]
