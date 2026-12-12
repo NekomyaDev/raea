@@ -1,7 +1,7 @@
 // raea's own ray scene traced (renderer R4; bvh.rs builds it), in two levels as the hardware's is. `top`: a header
 // (where the instances start, how many), the upper tree's internal nodes over the instances' world boxes, then each
 // instance (5 vec4s: its world-to-mesh transform by rows, then where its mesh starts in `meshes`, its triangles, its
-// record and its mask). `meshes`: each mesh's own LBVH in its own space (bvh.wesl's pack). Bound at group 0, bindings
+// record and its mask). `meshes`: each mesh's own tree in its own space, four-wide (bvh.wesl's pack, R8). Bound at group 0, bindings
 // 1 and 10: gi.wesl's, where the TLAS is when the hardware traces (SOFT_RT), and check.wesl's.
 @group(0) @binding(1) var<storage, read> top: array<vec4<f32>>;
 @group(0) @binding(10) var<storage, read> meshes: array<vec4<f32>>;
@@ -78,7 +78,7 @@ fn soft_trace(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, mask: u32, first
 // first found when `first`: its distance and its normal, in the mesh's space.
 fn mesh_trace(start: u32, n: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32, first: bool) -> Traced {
     var best = Traced(-1.0, 0u, vec3(0.0));
-    let tris = start + 4u * (n - 1u);
+    let tris = start + 7u * (n - 1u);
     var far = tmax;
     var stack: array<u32, DEPTH>;
     var depth = 0u;
@@ -108,16 +108,44 @@ fn mesh_trace(start: u32, n: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f
                 }
             }
         } else {
-            let at = start + 4u * node;
-            let next = visit(meshes[at], meshes[at + 1u], meshes[at + 2u], meshes[at + 3u], o, inv, tmin, far);
-            if (next.y != LEAF - 1u) {
-                if (depth < DEPTH) {
-                    stack[depth] = next.y;
-                    depth += 1u;
-                }
+            // four boxes at once: the children the ray enters, the farther pushed first so the nearest is taken next
+            let at = start + 7u * node;
+            let kids = bitcast<vec4<u32>>(meshes[at + 6u]);
+            let ax = (meshes[at] - o.x) * inv.x;
+            let ay = (meshes[at + 1u] - o.y) * inv.y;
+            let az = (meshes[at + 2u] - o.z) * inv.z;
+            let bx = (meshes[at + 3u] - o.x) * inv.x;
+            let by = (meshes[at + 4u] - o.y) * inv.y;
+            let bz = (meshes[at + 5u] - o.z) * inv.z;
+            let t0 = max(max(min(ax, bx), min(ay, by)), max(min(az, bz), vec4(tmin)));
+            let t1 = min(min(max(ax, bx), max(ay, by)), min(max(az, bz), vec4(far)));
+            let hit = (t0 <= t1) & (kids != vec4(WIDE_NONE));
+            let t = select(vec4(1e30), t0, hit);
+            // a sorting network over the four in scalars, nearest first: no vector indexed at run time, which Metal
+            // keeps in memory, not registers (that version traced the trailer room's GI in 6.48 ms against 5.92)
+            var ta = t.x; var ka = kids.x;
+            var tb = t.y; var kb = kids.y;
+            var tc = t.z; var kc = kids.z;
+            var td = t.w; var kd = kids.w;
+            order(&ta, &ka, &tb, &kb);
+            order(&tc, &kc, &td, &kd);
+            order(&ta, &ka, &tc, &kc);
+            order(&tb, &kb, &td, &kd);
+            order(&tb, &kb, &tc, &kc);
+            if (td < 1e30 && depth < DEPTH) {
+                stack[depth] = kd;
+                depth += 1u;
             }
-            if (next.x != LEAF - 1u) {
-                node = next.x;
+            if (tc < 1e30 && depth < DEPTH) {
+                stack[depth] = kc;
+                depth += 1u;
+            }
+            if (tb < 1e30 && depth < DEPTH) {
+                stack[depth] = kb;
+                depth += 1u;
+            }
+            if (ta < 1e30) {
+                node = ka;
                 continue;
             }
         }
@@ -128,6 +156,19 @@ fn mesh_trace(start: u32, n: u32, o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f
         node = stack[depth];
     }
     return best;
+}
+
+const WIDE_NONE = 0x7fffffffu;
+
+// two (distance, child) pairs in order of distance
+fn order(t0: ptr<function, f32>, k0: ptr<function, u32>, t1: ptr<function, f32>, k1: ptr<function, u32>) {
+    let swap = *t1 < *t0;
+    let t = *t0;
+    let k = *k0;
+    *t0 = select(t, *t1, swap);
+    *k0 = select(k, *k1, swap);
+    *t1 = select(*t1, t, swap);
+    *k1 = select(*k1, k, swap);
 }
 
 // An internal node's children the ray enters (its four rows: the left box with both children, the right box): the
