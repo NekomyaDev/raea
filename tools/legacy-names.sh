@@ -82,6 +82,10 @@ NAMES=(
   'raea floor\b => raea check FILE, or raea check-source floor VIDEO.mp4 -o OUT.json alone'
   'RAEA_FLOOR_MEASURING\b => nothing: the farm runs check-source floor, and nothing read the flag'
   'raea findings\b => raea check FILE --json (each finding new or carried since which entry, and what is fixed; --open for what stands)'
+  'raea gen check\b => raea check MODEL.glb (raea check'"'"'s mesh source; --fit FIXED.glb where gen check took -o)'
+  'raea scene (lint|explain|faults|light|stage|lod)\b => raea check EDIT.tsx (raea check'"'"'s scene source: scene.contact, scene.stage, scene.lod, scene.light, scene.clearance, scene.faults, scene.motion; --world for its facts; --real KEY / --fine KEY for a verdict; tools/bench/notice for training)'
+  'raea notes check\b => raea check [EDIT.tsx] --only notes (raea check'"'"'s notes source; --only notes.ID for one ask)'
+  'raea world\b => raea check EDIT.tsx --world (a composition'"'"'s frames as facts: --frames N|A-B|A,B, --find JSON, --json)'
   # a fingerprint is heads over the index'"'"'s rows (docs/fingerprint.feature FP3a, FP8c): no service of its own, no reembed
   'fingerprint (serve|stop)\b => any raea fingerprint verb, in its own process over the index'"'"'s rows; the encoders stay loaded in raea index serve (its read op)'
   'RAEA_FINGERPRINT_HERE\b => nothing: every raea fingerprint verb runs in its own process'
@@ -101,6 +105,9 @@ OLDER='make status \\?\[DIR'
 # the old file the move keeps (host/plan.ts renames a plan.org to .raea/plan.org.was), as skills' generated files.md
 # lists what host/plan.ts names
 KEPT='plan\.org\.was'
+# a removed scenario's history, which says the command it was (notice.feature NT12: --ask went with raea ask, and
+# raea scene faults with the scene verbs)
+HISTORY='raea scene faults EDIT\.tsx --composition ID --ask N'
 
 fail=0
 scan() {
@@ -115,7 +122,7 @@ scan() {
       [ -n "$hit" ] || continue
       printf 'FAIL legacy name: %s%s: "%s" is gone; say %s\n' "${dir:+$dir/}" "$(cut -d: -f1,2 <<<"$hit")" "$(grep -oE "$re" <<<"$hit" | head -1)" "$say"
       fail=1
-    done < <(git -C "${dir:-.}" grep -n -I -E $sub -e "$re" -- . "${SKIP[@]}" 2>/dev/null | grep -vE "$OLDER|$KEPT" || true)
+    done < <(git -C "${dir:-.}" grep -n -I -E $sub -e "$re" -- . "${SKIP[@]}" 2>/dev/null | grep -vE "$OLDER|$KEPT|$HISTORY" || true)
   done
 }
 

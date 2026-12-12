@@ -33,7 +33,7 @@ fn help_lists_every_verb() {
     let listed = |v: &str| ["raea ", "raea make ", "raea goal "].iter().any(|r| [format!("{r}{v} "), format!("{r}{v}\n")].iter().any(|l| help.contains(l.as_str()))) || help.contains(&format!("| {v} "));
     let missing: Vec<_> = verbs.iter().filter(|v| !listed(v) && !unlisted.contains(&v.as_str())).collect();
     assert!(missing.is_empty(), "not in raea help: {missing:?}");
-    for usage in [raea_app_direction::USAGE, raea_app_notes::USAGE, raea_app_game::USAGE, raea_app_playable::USAGE, raea_app_scene::USAGE, raea_sys_speech::voice::USAGE, motion::physics::USAGE, raea_runtime_wear::USAGE, tools::splat::USAGE, tools::sound::SAO_USAGE, tools::sound::TOKENSYNTH_USAGE, tools::song::USAGE, motion::track::USAGE, raea_app_make::solid::USAGE, raea_app_make::USAGE, tools::blender::USAGE, raea_app_engines::forma::USAGE, raea_app_lightbake::USAGE] {
+    for usage in [raea_app_notes::USAGE, raea_app_game::USAGE, raea_app_playable::USAGE, raea_sys_speech::voice::USAGE, motion::physics::USAGE, raea_runtime_wear::USAGE, tools::splat::USAGE, tools::sound::SAO_USAGE, tools::sound::TOKENSYNTH_USAGE, tools::song::USAGE, motion::track::USAGE, raea_app_make::solid::USAGE, raea_app_make::USAGE, tools::blender::USAGE, raea_app_engines::forma::USAGE, raea_app_lightbake::USAGE] {
         assert!(help.contains(usage), "{usage}");
     }
 }
@@ -128,6 +128,32 @@ fn a_verb_refuses_what_it_doesnt_take() {
         let why = run(&a(g)).unwrap_err();
         assert!(why.starts_with(&format!("raea fingerprint {} is gone: ", g[1])) && why.contains(to), "{why}");
     }
+    // a frame's facts are check's --world (C5): the old verb is refused with where it went, and check takes its flags
+    let why = run(&a(&["world", "e.tsx", "--frame", "3"])).unwrap_err();
+    assert!(why.contains("world is gone") && why.contains("raea check EDIT.tsx --world"), "{why}");
+    assert_eq!(stray(&help, &a(&["check", "e.tsx", "--world", "--composition", "Main", "--frames", "3-5", "--find", "{}", "--no-layout", "--no-render", "--json"])), None);
+    // the notes' asks are check's notes source (C6): the old verb is refused with where it went; notes' own verbs stay
+    let why = run(&a(&["notes", "check", "--no-render"])).unwrap_err();
+    assert!(why.contains("notes check is gone") && why.contains("--only notes"), "{why}");
+    for ok in [&["notes", "take", "--said", "x"][..], &["notes", "ls", "--json"], &["notes", "post"]] {
+        assert_eq!(gone(&a(ok)), None, "{ok:?}");
+    }
+    assert_eq!(stray(&help, &a(&["check", "--only", "notes", "--composition", "a,b", "--no-render"])), None);
+    // the scene verbs are check's scene source (C7): each old verb refused with where it went, and check takes its flags
+    for v in ["lint", "explain", "faults", "light", "stage", "lod"] {
+        let why = run(&a(&["scene", v, "e.tsx"])).unwrap_err();
+        assert!(why.contains("scene lint|explain") && why.contains("scene source") && why.contains("--real KEY") && why.contains("tools/bench/notice"), "{why}");
+    }
+    // a verdict on a scene.faults or scene.motion finding is check's, as scene faults --real/--fine was (NT4)
+    assert_eq!(stray(&help, &a(&["check", "e.tsx", "--only", "scene.faults", "--real", "floats:a|b", "--fine", "air:c|", "--by", "claude"])), None);
+    assert_eq!(gone(&a(&["scene", "export", "e.tsx", "-o", "out"])), None, "scene export is the engines' and stays");
+    assert_eq!(stray(&help, &a(&["check", "e.tsx", "--only", "scene.clearance", "--clearance", "0.6", "--frames", "0-90", "--composition", "a,b"])), None);
+    assert_eq!(stray(&help, &a(&["check", "e.tsx", "--world", "--part", "Hero"])), None);
+    // a model's measure is check's mesh source (C9): gen check is refused with where it went; gen's other verbs stay
+    let why = run(&a(&["gen", "check", "chair.glb", "-o", "fit.glb"])).unwrap_err();
+    assert!(why.contains("gen check is gone") && why.contains("raea check MODEL.glb") && why.contains("--fit"), "{why}");
+    assert_eq!(gone(&a(&["gen", "mesh", "a chair", "--h", "0.8"])), None);
+    assert_eq!(stray(&help, &a(&["check", "chair.glb", "--h", "0.8", "--dims", "0.5,0.5,0.8", "--turn", "90", "--seen", "3", "--parts", "seat,back", "--rig", "--solid", "--fit", "chair-fit.glb", "--json"])), None);
     // the old call is refused in one message naming the one check
     for v in ["check", "seen", "look", "judge", "gates"] {
         let why = regroup(a(&["make", v, "x.mp4"])).unwrap_err();
@@ -271,6 +297,53 @@ fn the_skill_states_the_core_rules_as_motion_md_does() {
     }
 }
 
+/// One of the sources the CLI hosts, by its id, as `raea check-source ID` runs it.
+fn hosted(id: &str) -> fn(&[String]) -> R<raea_app_check::source::Ran> {
+    SOURCES.iter().find(|s| s.id == id).map(|s| s.run).unwrap()
+}
+
+#[test]
+fn the_notes_source_says_where_there_are_none() {
+    // `raea check-source notes` outside a project, or in one with no notes, says so (notes false, and why): raea check
+    // (run.ts) passes it over, or refuses it when --only named notes, never an empty pass
+    let notes = hosted("notes");
+    let d = std::env::temp_dir().join(format!("raea-notes-src-{}", std::process::id()));
+    std::fs::create_dir_all(d.join(".raea")).unwrap();
+    let dir = d.display().to_string();
+    let says = |r: raea_app_check::source::Ran| (r.report["notes"] == false && !r.bad).then(|| r.report["says"].as_str().unwrap_or_default().to_string()).unwrap_or_default();
+    assert!(says(notes(std::slice::from_ref(&dir)).unwrap()).contains("isn't in a raea project"), "no .raea/project yet");
+    std::fs::write(d.join(".raea/project"), "").unwrap();
+    assert!(says(notes(std::slice::from_ref(&dir)).unwrap()).contains("no notes in"));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn the_scene_source_refuses_what_isnt_there() {
+    // `raea check-source scene` with no composition, one that isn't there, or a rule it hasn't: refused, never a pass
+    let s = |args: &[&str]| raea_app_scene::source(&args.iter().map(|x| x.to_string()).collect::<Vec<_>>()).err().unwrap_or_default();
+    assert!(s(&[]).contains("which EDIT.tsx"));
+    assert!(s(&["/no/such/edit.tsx"]).contains("/no/such/edit.tsx"));
+    let d = std::env::temp_dir().join(format!("raea-scene-src-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let edit = d.join("edit.tsx");
+    std::fs::write(&edit, "export default () => null\n").unwrap();
+    let e = edit.display().to_string();
+    assert!(s(&[&e, "--only", "contacts"]).contains("no rule contacts"));
+    assert!(s(&[&e, "--frames", "9-3"]).contains("backwards"));
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn the_mesh_source_refuses_what_isnt_there() {
+    // `raea check MODEL.glb` (run.ts) runs `raea check-source mesh`: no model, one that isn't there, or a file that is no
+    // model is refused (exit 2), never a pass
+    let m = |args: &[&str]| tools::generate::mesh(&args.iter().map(|x| x.to_string()).collect::<Vec<_>>()).err().unwrap_or_default();
+    assert!(m(&[]).contains("raea check-source mesh MODEL.glb"));
+    assert!(m(&["/no/such/chair.glb", "--h", "0.8"]).contains("no such model"));
+    assert!(m(&["notes.txt"]).contains("takes a model"));
+    assert!(m(&["--fit", "out.glb"]).contains("raea check-source mesh MODEL.glb"), "a flag's value is no model");
+}
+
 #[test]
 fn a_story_is_checked_by_the_world_source() {
     // `raea check NAME.story.ts` (run.ts) runs `raea check-source world`: with no check that reads a story, a note
@@ -279,11 +352,17 @@ fn a_story_is_checked_by_the_world_source() {
     let story = d.join("a.story.ts");
     std::fs::write(&story, "export default {}\n").unwrap();
     let path = story.display().to_string();
+    let world = hosted("world");
     let r = world(std::slice::from_ref(&path)).unwrap();
     assert!(!r.bad, "{:?}", r.lines);
     assert_eq!((r.report["findings"][0]["source"].as_str(), r.report["files"][0].as_str()), (Some("story"), Some(path.as_str())), "{}", r.report);
     assert!(r.lines.last().is_some_and(|l| l.starts_with("raea check-source world: ")), "{:?}", r.lines);
     // an --only no rule has is refused, never an empty pass
-    assert!(world(&[path, "--only".into(), "nope".into()]).err().is_some_and(|e| e.contains("no rule here")));
+    assert!(world(&[path.clone(), "--only".into(), "nope".into()]).err().is_some_and(|e| e.contains("no rule here")));
+    // --world reads a composition's frames: a story is refused, and so is a --find it can't read, before anything is read
+    assert!(world(&[path, "--world".into()]).err().is_some_and(|e| e.contains("no EDIT.tsx")));
+    let edit = d.join("edit.tsx").display().to_string();
+    assert!(world(&[edit.clone(), "--world".into(), "--find".into(), r#"{"has": ["Text"]}"#.into()]).err().is_some_and(|e| e.contains("no \"has\"")));
+    assert!(world(&[edit, "--world".into(), "--frames".into(), "9-3".into()]).err().is_some_and(|e| e.contains("backwards")));
     std::fs::remove_dir_all(&d).unwrap();
 }

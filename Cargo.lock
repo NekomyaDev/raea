@@ -13942,7 +13942,6 @@ dependencies = [
  "raea-core-facts",
  "raea-io-home",
  "raea-io-media",
- "raea-io-trace",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -14604,6 +14603,18 @@ version = "0.1.0"
 dependencies = [
  "image",
  "raea-core-args",
+]
+
+[[package]]
+name = "raea-notice-bench"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "raea-app-scene",
+ "raea-core-args",
+ "raea-core-scene",
+ "raea-sys-faults",
+ "serde_json",
 ]
 
 [[package]]

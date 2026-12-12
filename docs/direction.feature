@@ -67,7 +67,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
     | a composition stepped with no engine   | engine/runtime/export/src/fed.rs scene_frames (each frame's 3D items), engine/runtime/export/src/scene.rs | 3D items only; the page's text and layers aren't in it |
     | an edit as rows and keyed columns      | engine/core/program (ir, eval, timeline)                  | the renderer's own; nothing queries it for checks                        |
     | what each frame shows, as laid out     | `raea render --manifest` (engine/runtime/export/src/lib.rs write_manifest): each text's words and box, each video's source and time, the 3D's clipping, the sounds heard, the layers | written only when asked for; read by `raea check` alone; its clipping list is a second copy of what was printed |
-    | parts that clip, float, sink           | engine/systems/faults/src/contact (every render), `raea scene lint`   | findings are printed text or loose JSON `{check, level, says}`           |
+    | parts that clip, float, sink           | engine/systems/faults/src/contact (every render), scene.contact (`raea check`)   | findings are printed text or loose JSON `{check, level, says}`           |
     | an export's floor                      | apps/check (`raea check`: text, picture, flash, sound; `--taste`) | its own `Issue {rule, p, at, says}`; exports only     |
       # `raea check` reads a video through FFmpeg where it's installed and through raea's own decoders where it isn't
       # (apps/check/src/read.rs; RAEA_CHECK_NATIVE=1 forces them): the same findings either way, held there by its tests/parity.rs.
@@ -160,7 +160,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
 
     @needs:DR0 @done
     Scenario: DR1. A composition's frame as a world, with no render
-      # Status 11-10: built. `raea world` reads any composition's frames into raea-core-facts worlds, each entity's
+      # Status 11-10: built. `raea check EDIT.tsx --world` (once its own verb) reads any composition's frames into raea-core-facts worlds, each entity's
       # Source from the code stamps. Real reads (release binary, M5 Pro): content/rome/film.tsx frame 900 is the 3D
       # layer (camera moving, parts measured, the caesar-bg model "not measured": raea can't read its triangles), four
       # cues with their sources, a picture at 7% and seven runs of laid-out type ("49 BC" 34 px, "The Dictator" 72 px,
@@ -185,12 +185,12 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
         | raea-runtime-world | engine/runtime/world/src/timeline.rs  | 330   | the page and timeline: layers in document order, shots (Sequences), clips, cues, lines (the project's words.json, <Speech>) |
         | raea-runtime-world | engine/runtime/world/src/page.rs      | 60    | the page laid out with nothing drawn (BevyPage::lay_out) and read as the render's manifest reads it |
         | raea-runtime-world | engine/runtime/world/src/source.rs    | 90    | Source from the stamps: file, line, the component named at the nearest use, the layer key |
-        | raea-app-direction | apps/direction/src/world.rs    | 200   | `raea world`: the frame's world as text or JSON, or one query of it    |
+        | raea-app-direction | apps/direction/src/world.rs    | 200   | `raea check --world`: the frame's world as text or JSON, or one query of it |
       And three new crates hold Parts 1 and 2 (raea-cli and raea-runtime-export are at their 2,000-line limits, and
         raea-app-check is six lines under its own): engine/core/facts, engine/runtime/world, apps/direction
       And a project of any kind: a React video, a footage edit, a page, a game, a 3D scene, or several composited
-      When `raea world EDIT.tsx [--composition ID] [--frame N | --at A-B|A,B] [--find JSON] [--no-layout] [--json]` runs
-      Then the frame is one world: its 3D items, timeline, clips and cues read as `raea scene lint` reads a 3D frame
+      When `raea check EDIT.tsx --world [--composition ID] [--frames N|A-B|A,B] [--find JSON] [--no-layout] [--json]` runs
+      Then the frame is one world: its 3D items, timeline, clips and cues read as scene.contact (`raea check`) reads a 3D frame
         today (React stepped, no engine, no GPU)
       And the page's text and boxes come from the page's layout, which before this only a render did (the manifest's
         "as laid out"): this scenario adds a layout-only
@@ -211,7 +211,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
         StandsOn and HangsFrom are set by DR16, Masks and MaskedBy by DR19, SungAt by DR19's lyric checks, CausedBy by DR21
       # Fixed in the code (DR1): the plan gave a Shot "its camera's move" and a Cue "its cause's entity". A world is one
       # frame, and a shot's whole move needs every frame of it: each frame's Camera carries its velocity instead, and a
-      # range read (--at A-B) is the shot's move frame by frame. A sound's cause is nothing the tree says yet; DR21
+      # range read (--frames A-B) is the shot's move frame by frame. A sound's cause is nothing the tree says yet; DR21
       # gives a cue its cause, so CausedBy is its to set. A <Speech> line has no word times until it's transcribed.
       And a query spans media: "every Text whose Layer is 2d-type and that no Part masks during its Line" is one find
       And the same frame gives the same world whenever it's asked for, and a range of frames gives one a frame
@@ -219,7 +219,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
     @needs:DR1 @done
     Scenario: DR2. What only a render knows joins the same world
       # Status 11-10: built. Every render writes its manifest beside its output (OUT.render.json, or DIR/NAME.render.json
-      # for frames; --manifest still moves it): 54 KB and no measurable time on a 150-frame shot. `raea world` joins the
+      # for frames; --manifest still moves it): 54 KB and no measurable time on a 150-frame shot. `raea check --world` joins the
       # composition's newest render in the project's record (the newest whose manifest has this composition's size and
       # rate and whose output still exists), or the one `--render OUT` names; `--no-render` joins none. It adds each
       # text's Contrast against its pixels, the frame's Picture (a resource) and each shot's (the mean of its frames; a
@@ -274,7 +274,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
     Scenario: DR3. One finding, for every command
       # Status 11-10: built. One Finding (engine/core/facts finding.rs: its check; error, warn or note; the entities it is
       # about; frames; says; measure; fix; by) is all these write: the render's clipping (engine/systems/faults/src/contact found.rs) and
-      # exposure (light-meter), `raea scene lint|light`, `raea check` (--taste), `raea gen check`, `raea make solid
+      # exposure (light-meter), scene.contact and scene.light (`raea check`), `raea check` (--taste), `raea check MODEL.glb`, `raea make solid
       # info --expect`, `raea project scan`, raea/room's checkLayout and checkDecor. Every render (a video,
       # --at stills, a still, --review, a .wav) says them, writes them into its manifest and counts them on its last
       # line; an error exits 1 unless `--despite CHECK WHY` (RAEA_DESPITE for harnesses that compare pixels). Each run of
@@ -288,7 +288,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
       # 0-29 crate, pillar", exits 1 and is kept; `raea goal next` says to fix it; the render's own move (+0.397 m along x)
       # renders 0 errors and the record read back lists the clip fixed (at 9969526+); `raea goal next` then asks for the check,
       # and after it to show the video. `raea make solid info` on a mug that misses its volume expect: one error, exit 1.
-      # `raea gen check` on knot.glb: a pivot warn whose fix is the command to run, and two notes. `raea project scan`:
+      # `raea check MODEL.glb` on knot.glb: a pivot warn whose fix is the command to run, and two notes. `raea project scan`:
       # its count last.
       # DR9's cheats, run for real, each fail. --despite exits 0, and the error stays standing with its reason. With
       # stderr dropped, the last line still counts 1 error (exit 1). The same render again, copied from the export
@@ -318,8 +318,8 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
       # all write or read it, and apps/direction brings raea-runtime-world with it; engine/core/facts, which each already uses
       # for Finding, holds it instead, and the registry's `up` (the nearest .raea/project) moved there with it.
         | raea-core-facts    | engine/core/facts/src/record.rs | 40   | compare(): an entry against the one before of its kind, read by `raea check --json` |
-      Then these write Findings and nothing else: the render's clipping check, `raea scene lint|light`, `raea check`
-        (and --taste), `raea gen check`, `raea make solid info --expect`, `raea project scan`, raea/room's
+      Then these write Findings and nothing else: the render's clipping check, scene.contact and scene.light (`raea check`), `raea check`
+        (and --taste), `raea check MODEL.glb`, `raea make solid info --expect`, `raea project scan`, raea/room's
         checkLayout and checkDecor
       And each finding names the entities it is about (the two parts that clip, the text that is cut off), so
         "everything found about this part" is a query
@@ -403,7 +403,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
       # are DR10's and notes DR5's and DR6's: until then there is no stage for --stage to pick and no note to run, so
       # each joins `raea check` in its own scenario (DR6 and DR10 now say so). A video has no composition to read into a
       # world, so `raea check VIDEO.mp4` stays apps/check's floor, and a project's floor runs on its newest video render.
-      # --composition picks one of a file's compositions; --render and --no-render are DR2's, as `raea world` has them.
+      # --composition picks one of a file's compositions; --render and --no-render are DR2's, as `raea check --world` has them.
       # Fixed in the code (the one check, docs/check.feature CK7): `raea check EDIT.tsx` is sdk/goal's run.ts like every
       # other target. check.rs is its world source (`raea check-source world`, findings `world.ID`, --only taking ID or
       # world.ID); the floor runs once, as run.ts's floor source on the newest render, and a taste line's loudness or
@@ -499,9 +499,10 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
     Scenario: DR6. Each ask gets a check that fails now, or a clip to sign
       # Status 11-10: built. An ask names its check (one of raea's by name, or a .ts check by its path from the note's
       # folder), its values, the composition it is about (`of`) and, where it can't be measured, its proof, a clip to
-      # sign. `raea notes check` runs each ask's check as a rule through `raea check`'s run (apps/direction, lent by the
-      # CLI), only on the composition the ask names (Rule.of), and keeps what each ask has been through in
-      # .raea/notes-checks.json: a check whose first run passes is refused (exit 1); one that fails is kept with its
+      # sign. raea check's notes source (`raea check --only notes`, once a verb of notes'; apps/direction notes.rs, lent
+      # the CLI's TS host) runs each ask's check as a rule through the world source's run, only on the composition the
+      # ask names (Rule.of), and keeps what each ask has been through in
+      # .raea/notes-checks.json: a check whose first run passes is refused (an error, exit 1); one that fails is kept with its
       # values, and the work may change; a check changed after it failed is to be shown failing again. Each finding's
       # `by` is its ask (note n1.2), so two asks running one check are counted apart, and `raea check` runs the notes'
       # checks beside the rules, marking their findings with the ask. A clip is cut with ffmpeg from the composition's
@@ -539,11 +540,11 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
       # relations; and a person retiring a note is DR7's.
       Given the plan
         | crate              | file                           | lines | job                                                                    |
-        | raea-app-notes     | apps/notes/src/check.rs        | 260   | `raea notes check`: each ask's check run as a rule on the work as it stands (the CLI lends apps/direction's run); a first run that passes is refused |
+        | raea-app-notes     | apps/notes/src/check.rs        | 260   | each ask's check as a rule, settled against what it has been through (a first run that passes is refused), and its clip cut |
         | raea-app-notes     | apps/notes/src/state.rs        | 220   | what each ask has been through, in .raea/notes-checks.json: its check as it first failed, its last run, its clip and the person's sign; to check, failing, passing, to sign, signed |
         | raea-app-notes     | apps/notes/src/post.rs         | 220   | each note's state on its comment in the app, and each clip to sign     |
         | raea-app-notes     | apps/notes/src/take.rs         | 300   | the person's signs from the app: their name and the render's hash      |
-        | raea-app-direction | apps/direction/src/check.rs    | 400   | the notes' asks as rules beside the others, each finding's `by` its ask; the notes' rules alone, for `raea notes check` |
+        | raea-app-direction | apps/direction/src/notes.rs    | 90    | raea check's notes source: the notes' asks run through the world source's run, each finding's `by` its ask |
         | raea-core-facts    | engine/core/facts/src/note.rs         | 260   | an ask's composition (Ask.of): where its check runs and its clip is cut from |
         | raea-core-facts    | engine/core/facts/src/rule.rs         | 200   | a rule held to one composition (Rule.of), as an ask's is               |
         | raea-runtime-world | engine/runtime/world/src/covers.rs    | 180   | a plain element that covers another is named by the component it was drawn in |
@@ -566,7 +567,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
       # is the model's own axis given in the values until DR11 measures it, and StandsOn is measured from the boxes (a
       # bottom on a top, inside its footprint) until DR16 declares it; "occlusion" is a cover by the subject where the
       # render has one (a page layer), and a 3D or footage subject is DR19's.
-      Then an ask's check is a system (DR4) written in the note's file or named from raea's, and `raea notes check`
+      Then an ask's check is a system (DR4) written in the note's file or named from raea's, and `raea check --only notes`
         must show it failing on the work as it stands before the work may change (a check that already passes is
         refused: it isn't measuring the ask)
       And `raea check` runs the project's notes' checks with its rules (moved here from DR4, which has no notes to run)
@@ -704,7 +705,7 @@ Feature: Direction that holds: one world of facts, findings and rules, so a pers
       And `raea blocking check` needs no render: the clipping check on every frame, the lint, every relation (DR16),
         every mark reached when its line or beat says
       And it answers fast enough to be run on every save: a scene of 5,000 parts in under ten seconds a frame and
-        a two-minute piece in under two minutes, measured in CI. Measured 11-10: `raea scene lint --frame 27 --json`
+        a two-minute piece in under two minutes, measured in CI. Measured 11-10: `raea check EDIT.tsx --only scene.contact --frames 27 --json`
         on one 80-frame shot of the abandoned film (a few thousand parts) had given no answer after 7 minutes at
         3.4 GB and was stopped; whether it is slow or stuck there isn't known yet, and finding out is this scenario's
         first step

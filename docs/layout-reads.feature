@@ -137,7 +137,7 @@ Feature: Layout reads: a composition measures its text and layout as Chrome does
           a canvas drawn through one drew nothing. Lite's hosts now keep bevy-react's nodes (BevyElement,
           BevyCanvasElement, BevyTextNode) linked as React's tree is, and set a ref when its host is made and clear it
           when it's dropped. entry_lite installs canvas2d and the DOM reads as React's entry does.
-        - raea world answers from the page it lays its frames out with (made for a read even under --no-layout).
+        - raea check --world answers from the page it lays its frames out with (made for a read even under --no-layout).
         - A baked timeline (raea play --baked) lays no page out while it bakes: a read is refused with "a baked timeline
           (raea play --baked; play it without --baked) lays no page out", not baked as 0.
         - #54's repro played live puts "here" at x 342, as the render and Chrome do (x 0 before). Every probe
@@ -170,7 +170,7 @@ Feature: Layout reads: a composition measures its text and layout as Chrome does
         - A repro shaped like the report (2160x3840, 30 fps, 752 frames: Sequences, an @font-face font, Imgs, the
           six-layer Freeze blur, a component that measures itself in a layout effect) rendered with --alpha to a
           folder of PNGs: 0.1.5 refused it after 21 s with no frame written; the fix wrote all 752
-          frames in 72 s. Its pre-pass alone (raea scene light) failed every run before, and passed 12 of 12 after.
+          frames in 72 s. Its pre-pass alone (raea check's scene.light) failed every run before, and passed 12 of 12 after.
 
     Scenario: LR13. A pre-pass's runtimes keep their errors apart
       Given a render's 3D-rows pre-pass runs several runtimes in one process, each with its own ask (LR1)

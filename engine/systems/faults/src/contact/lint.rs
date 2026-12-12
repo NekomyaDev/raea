@@ -1,4 +1,4 @@
-//! `raea scene lint|explain EDIT.tsx`: where each part of a 3D scene meets the others, measured from their real
+//! `raea check's scene source EDIT.tsx`: where each part of a 3D scene meets the others, measured from their real
 //! geometry on one frame. A part sits on what's under it (rays straight down from its lowest points find the surface
 //! and the gap, to the tenth of a millimetre), hangs from or is mounted on what touches its top or sides, or is in the
 //! air. A part a few millimetres above its surface floats, one whose foot is below the surface it stands on is sunk,
@@ -393,7 +393,7 @@ pub fn lint_with(now: &[Item], next: &[Item], clips: bool) -> (Vec<Value>, usize
         let inside = raea_core_scene::zfight::sorted(&parts[i].tris, None);
         if let Some((n, area, at)) = inside.fight {
             out.push(json!({"part": parts[i].label, "check": "zfight", "level": "warning", "faces": n, "area": (area * 1e6).round() / 1e6, "at": [at.x, at.y, at.z], "spots": spots(&inside.spots),
-                "says": format!("{} has faces doubled in one plane inside it ({n} pair{}, {:.1} cm² shared): they flicker where they show; delete the doubles (raea gen check -o)", parts[i].label, if n == 1 { "" } else { "s" }, area * 1e4)}));
+                "says": format!("{} has faces doubled in one plane inside it ({n} pair{}, {:.1} cm² shared): they flicker where they show; delete the doubles (raea check MODEL.glb --fit FIXED.glb)", parts[i].label, if n == 1 { "" } else { "s" }, area * 1e4)}));
         }
     }
     (out, errors)
