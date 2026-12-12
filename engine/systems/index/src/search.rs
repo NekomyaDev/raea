@@ -1,9 +1,11 @@
 //! Searching the fast pass (docs/index.feature IX3): a query vector against every row of the model's file, brute
 //! force over f16 on every core, best `k` kept, one hit per item (its best moment). Rows of removed or changed items
 //! are left out. A long-lived searcher grows its rows from the file's tail as batches land, and reads them all again
-//! only after something was removed or changed.
+//! only after something was removed or changed. Every answer says how many items still wait for the fast pass (a new
+//! file, or one the model before this one embedded): they are in no answer until they're embedded, and an answer
+//! never leaves that unsaid.
 
-use crate::store::{DIM, Store};
+use crate::store::{Store, dim};
 use anyhow::Result;
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -22,9 +24,19 @@ pub struct Hit {
     pub thumb: String,
 }
 
+/// A search's answer: its hits, and how many items (of the source asked, or all) wait to be embedded and so aren't
+/// among them
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Found {
+    pub hits: Vec<Hit>,
+    pub waiting: u64,
+}
+
 /// The rows' vectors as f16 bits, and which item, moment and source each row is (item -1: out of search)
 #[derive(Default)]
 pub struct Rows {
+    /// the model's row width
+    pub dim: usize,
     pub bits: Vec<u16>,
     pub item: Vec<i64>,
     pub t: Vec<f64>,
@@ -51,16 +63,18 @@ impl Rows {
     /// batch's vectors land in the file just before its rows land in the list). Returns how many it added.
     pub fn grow(&mut self, store: &Store, model: &str) -> Result<usize> {
         let have = self.len();
+        self.dim = dim(model)?;
+        let d = self.dim;
         let known: Option<i64> = store.db.query_row("SELECT MAX(row) FROM rows WHERE model = ?1", [model], |r| r.get(0))?;
         let file = store.vectors(model);
-        let on_disk = std::fs::metadata(&file).map(|m| m.len() as usize / (DIM * 2)).unwrap_or(0);
+        let on_disk = std::fs::metadata(&file).map(|m| m.len() as usize / (d * 2)).unwrap_or(0);
         let to = on_disk.min(known.map(|k| k as usize + 1).unwrap_or(0));
         if to <= have {
             return Ok(0);
         }
-        let mut raw = vec![0u8; (to - have) * DIM * 2];
+        let mut raw = vec![0u8; (to - have) * d * 2];
         let mut f = std::fs::File::open(&file)?;
-        f.seek(SeekFrom::Start((have * DIM * 2) as u64))?;
+        f.seek(SeekFrom::Start((have * d * 2) as u64))?;
         f.read_exact(&mut raw)?;
         self.bits.extend(raw.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])));
         self.item.resize(to, -1);
@@ -87,7 +101,7 @@ impl Rows {
     /// An item's vector (its first row: a picture's only one), to find what looks like it
     pub fn vector(&self, item: i64) -> Option<Vec<f32>> {
         let i = self.item.iter().position(|&x| x == item)?;
-        Some(self.bits[i * DIM..(i + 1) * DIM].iter().map(|&b| half::f16::from_bits(b).to_f32()).collect())
+        Some(self.bits[i * self.dim..(i + 1) * self.dim].iter().map(|&b| half::f16::from_bits(b).to_f32()).collect())
     }
 
     /// How many rows are in search
@@ -106,18 +120,19 @@ fn dot(bits: &[u16], q: &[f32]) -> f32 {
     acc.iter().sum()
 }
 
-/// The `k` best items for the query, best first; `source` keeps one source's
-pub fn search(store: &Store, rows: &Rows, q: &[f32], k: usize, source: Option<&str>) -> Result<Vec<Hit>> {
+/// The `k` best items for the query, best first, and how many wait to be embedded; `source` keeps one source's
+pub fn search(store: &Store, rows: &Rows, q: &[f32], k: usize, source: Option<&str>) -> Result<Found> {
+    let waiting = store.waiting(source)?;
     let only = match source {
         Some(s) => match rows.sources.iter().position(|x| x == s) {
             Some(i) => Some(i as u16),
-            None => return Ok(vec![]),
+            None => return Ok(Found { hits: vec![], waiting }),
         },
         None => None,
     };
     let scored: Vec<(usize, f32)> = rows
         .bits
-        .par_chunks_exact(DIM)
+        .par_chunks_exact(rows.dim.max(1))
         .enumerate()
         .filter(|(i, _)| rows.item[*i] >= 0 && only.is_none_or(|s| rows.src[*i] == s))
         .map(|(i, v)| (i, dot(v, q)))
@@ -141,5 +156,5 @@ pub fn search(store: &Store, rows: &Rows, q: &[f32], k: usize, source: Option<&s
         let source = rows.sources[rows.src[i] as usize].clone();
         hits.push(Hit { item, score, t: rows.t[i], source, kind, name, locator, thumb: store.thumb(item).to_string_lossy().into_owned() });
     }
-    Ok(hits)
+    Ok(Found { hits, waiting })
 }
