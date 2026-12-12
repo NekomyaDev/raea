@@ -10,12 +10,35 @@ here, side by side.
 | `ids.tsv` | the ids code sends to a vendor or fetches from Hugging Face, by zoo key (each one also in that key's weights column) |
 | `providers/` | one client per hosted vendor, a folder each (`providers.tsv` lists them with their hosts and key variables): the Rust ones are `raea-zoo`'s modules, beside a vendor's TypeScript or Python client where a bench or the farm needs one |
 | `modal/` | the Modal apps that serve or deliver raea's own models (SAO, TokenSynth, Hugging Face weights into a volume, `models.sh`); the render farm is a service and stays in `sdk/cloud/deploy/modal` |
-| `gen.py` | writes the typed keys from the three tables: `ids.rs` (Rust), `ids.ts` (TypeScript), `python/zoo_ids.py`; generated, never edited |
+| `gen.py` | writes the typed keys from the three tables: `ids.rs` (Rust), `ids.ts` (TypeScript), `python/zoo_ids.py`; and, with `gen_fns.py`, the typed prompt functions; generated, never edited |
 | `lib.rs`, `Cargo.toml` | the `raea-zoo` crate: the typed keys and the Rust clients |
 | `ml/`, `tests/ml.rs` | `raea-zoo`'s `ml` feature: ONNX models on ONNX Runtime, loaded once per process and run on this machine (the model registry, jobs named by what they compute, the model cache and its Hugging Face downloads) |
 | `check.sh` | the rules below, checked, and the typed keys up to date; `--code` also fails a vendor's host, key variable or model id written outside zoo/ |
 | `code.allow` | the files outside zoo/ that may still name one, each with why |
 | `python/raea_zoo.py` | the Python API: which model this target runs, from where, on what device; refuses a model with no row |
+| `fns.tsv`, `fns/` | the typed prompt functions: one row and one folder each (below) |
+
+## Prompt functions
+
+A one-shot model call with a fixed prompt and a typed answer is a function: a row of `fns.tsv` (its model by zoo key, its
+output mode, its request fields, the code that calls it) and a folder `fns/<id>/` holding `prompt.md` (a `[system]`
+and a `[user]` section, `{{name}}` for each input), `in.schema.json` (the inputs, with one example) and `out.schema.json`
+(the answer). `gen.py` writes them into `fns.ts`, `fns.rs` and `python/zoo_fns.py`, each with its version, `id@hash`: a
+hash over everything the function asks with, so any edit is a new version and every answer says which one wrote it.
+The runtimes (`providers/fns.ts`, `providers/fns.rs`) render the request, ask through the zoo's one OpenRouter client
+(OpenRouter's structured output when the row says `schema`, from providers that support it), read the answer leniently,
+hold it to `out.schema.json` and the caller's own check, re-ask once with what's wrong, and otherwise throw with the raw
+text: never a default. A caller that asks another model or other request fields than the row's (a bench's override)
+gets the version with `~` and a hash of what it sent instead, so a recorded answer never names a request it wasn't. `fns/<id>/request.snap.json` is the request each example renders to; the TypeScript and Rust
+tests render the same (`cd zoo && bun test`, `cargo test -p raea-zoo`, both in tools/gate.sh or CI). A function may keep
+its known failures beside it (`failures.jsonl`: row ids, their split and what was wrong), from train and val rows only:
+held-out (`test`) rows are for measuring, never for tuning a prompt or choosing its examples, so their failures are never
+committed where an optimizer could read them (zoo/fns/fns.test.ts fails a test row in any failures.jsonl).
+
+```ts
+import { storyExtract } from "../../../zoo/fns.ts";
+const { out, version } = await storyExtract({ script });   // version: "story.extract@<hash>"
+```
 
 ## Targets
 
@@ -65,7 +88,7 @@ here, side by side.
 
 ```bash
 zoo/check.sh --code                                  # the rules, nothing outside zoo/ names a vendor or id
-python3 zoo/gen.py                                   # the typed keys, after an edit to zoo.tsv, ids.tsv or providers.tsv
+python3 zoo/gen.py                                   # the typed keys and functions, after an edit to zoo.tsv, ids.tsv, providers.tsv, fns.tsv or fns/
 python3 zoo/python/raea_zoo.py unrender               # unrender's models on this machine
 python3 zoo/python/raea_zoo.py unrender --target cloud
 ```
@@ -81,7 +104,7 @@ A Modal image that runs zoo-managed code adds the folder: `.add_local_dir(Path.h
 and `RAEA_ZOO=/root/zoo`.
 
 Hosted models are rows too (Shane 12-06: "all models need to be in zoo and their apis"): every model raea sends a
-request to by default (made.app, fal, OpenRouter, Groq, Fish, Tripo, MiniMax, kimi.com, Replicate) has a row whose
+request to by default (made.app, fal, OpenRouter, Groq, Fish, Tripo, MiniMax, kimi.com, Replicate, Workers AI) has a row whose
 runtime starts `hosted API, <provider>` and whose `where` is the provider's, and its vendor is a row of
 `providers/providers.tsv`. A catalog the person picks from (`providers/comfy_nodes.rs`, ComfyUI's partner API nodes as
 made, fal and OpenRouter models) is one row naming the file.
