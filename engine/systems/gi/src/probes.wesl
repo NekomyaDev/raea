@@ -6,7 +6,7 @@
 // probe that stood where it stands last frame (its place through last frame's view), kept only when that one was on
 // the same surface. `pool` then takes each probe with its neighbours on its own surface (probe space, D6), and the
 // screen pass (screen.wesl) fills the pixels between by depth and normal.
-import raea_sys_rt::cache::{hash, LIFE};
+import raea_sys_rt::cache::{find, hash, radiance, cells, sunlit, lamplit, LIFE, NONE};
 import raea_sys_rt::gi::{first_hit, normal_of, irradiance_at, sky_radiance, cosine, records};
 import raea_sys_gi::frame::{surface, view, now, then, soft, p, Probe, Surface, TILE};
 
@@ -15,7 +15,32 @@ import raea_sys_gi::frame::{surface, view, now, then, soft, p, Probe, Surface, T
 const PI: f32 = 3.14159265;
 /// rays a probe a frame; a workgroup holds four probes
 const RAYS: u32 = 16u;
-const HISTORY: f32 = 24.0;
+/// the most frames a probe's mean holds while its light holds still (R7: 24 boiled the trailer room's walls)
+const HISTORY: f32 = 96.0;
+/// the frames its quick mean (and the quick mean of its square) holds, which says when the light has moved (R7)
+const QUICK: f32 = 16.0;
+/// how many of the quick mean's own standard errors the long mean may stand from it before it's clipped back (1.5:
+/// 3 left lightbench at 0.191 against 0.188, 1 let the sunroom boil)
+const BAND: f32 = 1.5;
+/// and at least this share of it, so a probe whose light barely varies isn't clipped by its last few frames
+const FLOOR: f32 = 0.03;
+/// the frames the world cache's light counts for in a probe that has lost its history (R7's cache-assisted start)
+const SEED: f32 = 8.0;
+
+fn luma(c: vec3<f32>) -> f32 {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// the indirect light the world cache has learned at a surface (irradiance, lux): its cell's light less the sun and the
+// lamps, which raster draws (as screen.wesl reads it); none where the cell is new or there is none
+fn cached(at: vec3<f32>, n: vec3<f32>, seed: ptr<function, u32>) -> vec4<f32> {
+    let c = find(at + n * 0.02, n, LIFE, seed);
+    if (c == NONE || radiance[c].a < 1.0) {
+        return vec4(0.0);
+    }
+    let sun = p.sun.xyz * max(dot(cells[c].n.xyz, p.sun_dir.xyz), 0.0) * sunlit[c];
+    return vec4(max(radiance[c].rgb - sun - lamplit[c].rgb, vec3(0.0)), 1.0);
+}
 
 var<workgroup> light: array<vec3<f32>, 64>;
 var<workgroup> spot: array<vec4<f32>, 4>;
@@ -83,6 +108,8 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
     e *= PI / f32(RAYS);
     var held = 0.0;
     var old = vec3(0.0);
+    var quick = 0.0;
+    var quick2 = 0.0;
     if (p.run.w == 1u) {
         let c = p.then_clip * vec4(at.xyz, 1.0);
         if (c.w > 0.0) {
@@ -93,12 +120,46 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
                 if (was.at.w > 0.0 && length(was.at.xyz - at.xyz) < near(dist) && dot(was.n.xyz, n) > 0.8) {
                     held = was.at.w;
                     old = was.e.rgb;
+                    quick = was.e.w;
+                    quick2 = was.n.w;
                 }
             }
         }
     }
+    // a probe with no history starts from what the cache has learned where it stands, as SEED frames of it, so a
+    // disoccluded surface (or the first frame) shows the cache's settled light, not 16 rays' worth, and settles sooner
+    if (held == 0.0) {
+        var cs = hash(probe * 4513u + 17u);
+        let w = cached(at.xyz, n, &cs);
+        if (w.a > 0.0) {
+            held = SEED;
+            old = w.rgb;
+        }
+    }
+    // the light's level over the last QUICK frames, and how much it varies, beside the long mean: a long mean holds a
+    // cache's first, darker frames (lightbench's stills, 0.188 -> 0.193) and a change of light for seconds, but cut by
+    // a fixed share it read the sunroom's noise as change and lost its steadiness. So the long mean is clipped, as TAA
+    // clips its history, into the band the quick mean's noise allows (BAND standard errors): where 16 rays a frame
+    // are noisy it keeps all its frames, where they agree it follows the light at once
+    let y = luma(e);
+    let has = held >= QUICK && quick > 0.0;
+    let a = select(1.0, 1.0 / min(held + 1.0, QUICK), has);
+    let q = mix(select(y, quick, has), y, a);
+    let q2 = mix(select(y * y, quick2, has), y * y, a);
+    if (has) {
+        let spread = sqrt(max(q2 - q * q, 0.0) / QUICK);
+        let band = max(BAND * spread, FLOOR * q);
+        let long_y = luma(old);
+        // twice the room above: one bright ray in many (a sunlit patch) leaves most quick means below the true one
+        let clipped = clamp(long_y, q - band, q + 2.0 * band);
+        if (long_y > 1e-6 && clipped != long_y) {
+            old *= clipped / long_y;
+        } else if (long_y <= 1e-6 && clipped > 1e-6) {
+            old = e;
+        }
+    }
     let k = min(held + 1.0, HISTORY);
-    now[probe] = Probe(vec4(at.xyz, k), vec4(n, 0.0), vec4(mix(old, e, 1.0 / k), 0.0));
+    now[probe] = Probe(vec4(at.xyz, k), vec4(n, q2), vec4(mix(old, e, 1.0 / k), q));
 }
 
 // Each probe with the probes up to two tiles around it that stand on its surface (their planes and normals alike), the
