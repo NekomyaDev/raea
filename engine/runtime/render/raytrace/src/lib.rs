@@ -127,7 +127,8 @@ pub fn add(app: &mut App) {
 /// The program asks for Solari (a camera's SolariLighting or Pathtracer component; `prog` is raea-render's Program),
 /// or RAEA_LIGHT forces it.
 pub fn wanted(prog: &impl std::fmt::Debug) -> bool {
-    force::needs_solari() || format!("{prog:?}").contains("bevy_solari::")
+    let p = format!("{prog:?}");
+    force::needs_solari() || p.contains("bevy_solari::") || p.contains("raea_sys_rt::pathtracer::Pathtracer")
 }
 
 /// After app.finish(): MetalFX's denoiser after Solari's lighting and its scaler after the main pass, on the Mac;
@@ -150,7 +151,7 @@ pub fn add_denoiser(app: &mut App) {
 /// The path tracer starts its accumulation again on the next draw (a reference frame of its own, RAEA_LIGHT_SPP,
 /// docs/realism.feature LT1; it starts again by itself only when the camera moves).
 pub fn restart_pathtracer(world: &mut World) {
-    for mut p in world.query::<&mut bevy::solari::pathtracer::Pathtracer>().iter_mut(world) {
+    for mut p in world.query::<&mut raea_sys_rt::pathtracer::Pathtracer>().iter_mut(world) {
         p.reset = true;
     }
 }
@@ -171,10 +172,10 @@ pub fn fresh_samples(world: &mut World) -> u32 {
 /// A cut to another camera (docs/rerender.feature RR2): Solari's and the path tracer's history start again, as on their
 /// first frame, so the last shot's light isn't carried into this one (Bevy's `reset`, for "sudden camera cuts").
 pub fn cut(world: &mut World) {
-    for mut s in world.query::<&mut bevy::solari::prelude::SolariLighting>().iter_mut(world) {
+    for mut s in world.query::<&mut bevy_solari::prelude::SolariLighting>().iter_mut(world) {
         s.reset = true;
     }
-    for mut p in world.query::<&mut bevy::solari::pathtracer::Pathtracer>().iter_mut(world) {
+    for mut p in world.query::<&mut raea_sys_rt::pathtracer::Pathtracer>().iter_mut(world) {
         p.reset = true;
     }
     if let Some(mut w) = world.get_resource_mut::<raea_sys_rt::gi::Warm>() {

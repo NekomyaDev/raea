@@ -1,12 +1,12 @@
 use alloc::collections::VecDeque;
-use bevy_asset::AssetId;
-use bevy_ecs::{
+use bevy::asset::AssetId;
+use bevy::ecs::{
     resource::Resource,
     system::{Res, ResMut},
 };
-use bevy_mesh::{Indices, Mesh};
-use bevy_platform::collections::HashMap;
-use bevy_render::{
+use bevy::mesh::{Indices, Mesh};
+use bevy::platform::collections::HashMap;
+use bevy::render::{
     diagnostic::{DiagnosticsRecorder, RecordDiagnostics},
     mesh::{
         allocator::{MeshAllocator, MeshBufferSlice},
@@ -237,8 +237,8 @@ fn allocate_blas(
         flags: AccelerationStructureGeometryFlags::OPAQUE,
     };
 
-    // TODO: If we ever introduce BLAS refits, we need to be aware of the TLAS double-buffer
-    // to avoid invalidating the previous frame TLAS
+    // BLASes are rebuilt, never refitted: a refit would change what the previous frame's TLAS still points at (the TLAS
+    // is double-buffered)
     let blas = render_device.wgpu_device().create_blas(
         &CreateBlasDescriptor {
             label: Some(&asset_id.to_string()),
