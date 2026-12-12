@@ -1,5 +1,5 @@
 //! The notes' asks as raea check runs them (docs/direction.feature DR6): each ask's check a rule on the work as it
-//! stands, run by raea check's notes source (apps/direction notes.rs, through the world source's run). An ask's check
+//! stands, run by raea check's notes source (notes/source.rs, through the world source's run). An ask's check
 //! must fail first: one that passes on its first run is refused, as it isn't measuring the ask, and the work may change
 //! only once it has failed (settle()). What each run found is kept (state.rs). An ask the person signs gets its clip cut
 //! here, from its composition's newest render (clips()).
@@ -10,8 +10,8 @@ use raea_core_facts::{Finding, Level, record};
 /// A rule as `raea check` runs one: an ask's is one, run through the CLI's Runner.
 pub use raea_core_facts::Rule;
 
-use crate::state::{self, Clip, Failed, Run, State};
-use crate::{Kept, R, place, quoted};
+use crate::notes::state::{self, Clip, Failed, Run, State};
+use crate::notes::{Kept, R, place, quoted};
 
 /// One composition's run: its file from the project (`#ID` after it where the file registers several), what the
 /// rules found and which waited and for what, its newest render, its shots (name, first frame, end) and its rate.
