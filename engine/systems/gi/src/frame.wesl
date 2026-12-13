@@ -21,7 +21,8 @@ struct Probe {
 struct Params {
     /// toward the sun (xyz); 1 when sky openness scales the specular (w: the default, RAEA_GI_SPECULAR=off clears it, read in lib.rs textures)
     sun_dir: vec4<f32>,
-    /// the sun's light (rgb, lux), as the cache's cells were lit by it
+    /// the sun's light (rgb, lux), as the cache's cells were lit by it; the glossy light (w: 0 off, 1 on, 2 its raw
+    /// ray drawn as the diffuse light: RAEA_GI_GLOSSY, read in lib.rs textures)
     sun: vec4<f32>,
     /// the frame's salt; probes across and down; 1 when `then` holds last frame's probes
     run: vec4<u32>,
@@ -32,6 +33,10 @@ struct Params {
 // this frame's probes filtered in probe space (probes.wesl `filter`), which the screen pass reads; `now` keeps each
 // probe's own mean, so the filter doesn't feed back into its history
 @group(2) @binding(7) var<storage, read_write> soft: array<Probe>;
+// the glossy light each pixel's reflection meets (rgb, radiance; bevy_pbr RaeaGiSpecular), a running mean, with the
+// pixel's depth (a: clip w) it was kept at; and last frame's, where this frame's finds its history (screen.wesl)
+@group(2) @binding(8) var spec_tex: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(9) var spec_then: texture_2d<f32>;
 
 /// pixels a probe, across and down
 const TILE: u32 = 16u;

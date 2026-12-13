@@ -26,7 +26,7 @@ use bevy::{
         Core3dSystems,
     },
     diagnostic::FrameCount,
-    pbr::RaeaGiScreen,
+    pbr::{RaeaGiScreen, RaeaGiSpecular},
     platform::collections::HashMap,
     prelude::*,
     render::{
@@ -102,6 +102,9 @@ const PROBE_BYTES: u64 = 48;
 #[derive(Component)]
 struct GiFrame {
     screen: CachedTexture,
+    /// the glossy light each pixel's reflection meets (bevy_pbr RaeaGiSpecular), and last frame's
+    specular: TextureView,
+    specular_then: TextureView,
     params: Buffer,
     now: Buffer,
     then: Buffer,
@@ -117,6 +120,8 @@ struct Probes {
     tiles: UVec2,
     a: Buffer,
     b: Buffer,
+    /// the glossy light's running means (screen.wesl keep_glossy), swapped as the probes are
+    gloss: [TextureView; 2],
     soft: Buffer,
     flip: bool,
     then_clip: Option<Mat4>,
@@ -124,7 +129,29 @@ struct Probes {
 
 fn probes(device: &RenderDevice, tiles: UVec2) -> Probes {
     let buffer = |label| device.create_buffer(&BufferDescriptor { label: Some(label), size: (tiles.x * tiles.y) as u64 * PROBE_BYTES, usage: BufferUsages::STORAGE, mapped_at_creation: false });
-    Probes { tiles, a: buffer("raea_gi_probes_a"), b: buffer("raea_gi_probes_b"), soft: buffer("raea_gi_probes_soft"), flip: false, then_clip: None }
+    let gloss = |label| {
+        device
+            .create_texture(&TextureDescriptor {
+                label: Some(label),
+                size: Extent3d { width: tiles.x * TILE, height: tiles.y * TILE, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: FORMAT,
+                usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&TextureViewDescriptor::default())
+    };
+    Probes {
+        tiles,
+        a: buffer("raea_gi_probes_a"),
+        b: buffer("raea_gi_probes_b"),
+        gloss: [gloss("raea_gi_gloss_a"), gloss("raea_gi_gloss_b")],
+        soft: buffer("raea_gi_probes_soft"),
+        flip: false,
+        then_clip: None,
+    }
 }
 
 /// frame.wesl's Params: toward the sun, the sun's light (lux), the run (the frame's salt, probes across and down, 1
@@ -172,7 +199,7 @@ fn textures(
     for (e, camera, view, passes) in &views {
         if passes.is_some_and(|p| p.writes(INDIRECT_LIGHT)) {
             raea_sys_rt::debug_once("gi textures: a view's own pass writes its indirect light");
-            commands.entity(e).remove::<GiFrame>();
+            commands.entity(e).remove::<(GiFrame, RaeaGiSpecular)>();
             continue;
         }
         let Some(size) = camera.physical_target_size else {
@@ -194,7 +221,10 @@ fn textures(
         // 3.23 to 1.90 RMSE against its reference, and the red toolbox drawn white came back red (a judge: 3/10 to 4/10).
         // The price: a cell's openness settles over the first frames after the warm-up (the room's worst square 12.7%).
         let open = !raea_sys_rt::gi::switch("RAEA_GI_SPECULAR", "off");
-        let mut words = vec![d.x.to_bits(), d.y.to_bits(), d.z.to_bits(), (open as u32 as f32).to_bits(), l.x.to_bits(), l.y.to_bits(), l.z.to_bits(), 0, frame.0.wrapping_mul(0x9e37_79b9), tiles.x, tiles.y, then_clip.is_some() as u32];
+        // the scene's own glossy light (screen.wesl glossy): RAEA_GI_GLOSSY=off leaves it out, =show draws its raw ray
+        // in place of the diffuse light (to look at it)
+        let gloss: f32 = if raea_sys_rt::gi::switch("RAEA_GI_GLOSSY", "off") { 0.0 } else if raea_sys_rt::gi::switch("RAEA_GI_GLOSSY", "show") { 2.0 } else { 1.0 };
+        let mut words = vec![d.x.to_bits(), d.y.to_bits(), d.z.to_bits(), (open as u32 as f32).to_bits(), l.x.to_bits(), l.y.to_bits(), l.z.to_bits(), gloss.to_bits(), frame.0.wrapping_mul(0x9e37_79b9), tiles.x, tiles.y, then_clip.is_some() as u32];
         words.extend(then_clip.unwrap_or(clip).to_cols_array().map(f32::to_bits));
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let screen = cache.get(
@@ -210,8 +240,9 @@ fn textures(
                 view_formats: &[],
             },
         );
+        let (specular, specular_then) = if kept.flip { (kept.gloss[0].clone(), kept.gloss[1].clone()) } else { (kept.gloss[1].clone(), kept.gloss[0].clone()) };
         let params = device.create_buffer_with_data(&BufferInitDescriptor { label: Some("raea_gi_screen_params"), contents: &bytes, usage: BufferUsages::UNIFORM });
-        commands.entity(e).insert((RaeaGiScreen(screen.default_view.clone()), GiFrame { screen, params, now, then, soft: kept.soft.clone(), probes: tiles.x * tiles.y }));
+        commands.entity(e).insert((RaeaGiScreen(screen.default_view.clone()), RaeaGiSpecular(specular.clone()), GiFrame { screen, specular, specular_then, params, now, then, soft: kept.soft.clone(), probes: tiles.x * tiles.y }));
     }
 }
 
@@ -237,6 +268,8 @@ fn init(mut commands: Commands, assets: Res<AssetServer>, cache: Res<PipelineCac
                 storage_buffer_read_only_sized(false, None),
                 uniform_buffer_sized(false, core::num::NonZero::new(PARAMS_BYTES)),
                 storage_buffer_sized(false, None),
+                texture_storage_2d(FORMAT, StorageTextureAccess::WriteOnly),
+                texture_2d(TextureSampleType::Float { filterable: false }),
             ),
         ),
     );
@@ -297,7 +330,7 @@ fn draw(
         let group = ctx.render_device().create_bind_group(
             "raea_gi_screen",
             &cache.get_bind_group_layout(&p.layout),
-            &BindGroupEntries::sequential((view_binding, depth, normal, &f.screen.default_view, f.now.as_entire_binding(), f.then.as_entire_binding(), f.params.as_entire_binding(), f.soft.as_entire_binding())),
+            &BindGroupEntries::sequential((view_binding, depth, normal, &f.screen.default_view, f.now.as_entire_binding(), f.then.as_entire_binding(), f.params.as_entire_binding(), f.soft.as_entire_binding(), &f.specular, &f.specular_then)),
         );
         let size = f.screen.texture.size();
         // timed when the last timed frame's times are read
