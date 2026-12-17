@@ -5,14 +5,14 @@ import { icon, toast } from "/ui.js"
 import { thumbImg } from "/thumbs.js"
 import { eventMedia, mediaKind } from "./inbox-event.js"
 import { previewable } from "./project-groups.js"
-import { currentVersions, versionKey, aspect, cutMeta, groupMeta } from "/deliver.js"
+import { currentVersions, referencedCuts, versionKey, aspect, cutMeta, groupMeta } from "/deliver.js"
 import { fileKey } from "/notes.js"
 import { thread, replyText } from "/chats.js"
 import { stageRevision } from "/review.js"
 import { projectPath, sections, contextFor } from "./space-model.js"
 
 import { threadURL, libraryURL } from "./space-model.js"
-import { more, bindMenu, projectActions } from "/space-actions.js"
+import { bindMenu, projectActions } from "/space-actions.js"
 export { threadURL }
 export const reviewURL = p => "#/review/" + p.id
 // Use decoded dimensions when available. A thumbnail can differ by one pixel from the original ratio.
@@ -48,12 +48,15 @@ export function output(p, events) {
   }
   return {report,files:currentVersions(files)}
 }
+export function cardIndices(files,event){
+  return event && files.length ? referencedCuts(files,eventMedia(event),fileKey) : []
+}
 export function gallery(files, indices) {
   return indices.map(i=>`<button type="button" data-cut="${i}" title="${esc(files[i].name)}">${media(files[i],i)}</button>`).join("")
 }
 
 // Dashboard base. The document brick receives capabilities, never credentials or transport internals.
-export async function documentPage(host,ctx,project) {
+export async function documentPage(host,ctx,project,resultId) {
   const {space,ws,viewer}=ctx
   const path=`/v1/boards/spaces/${project.id}`
   const load=query=>api(path+query,{ws})
@@ -132,9 +135,15 @@ export async function documentPage(host,ctx,project) {
     return loading
   }
   const cleanup=mountDocument(host,{
+    reveal:resultId==null?null:cardIndices(files,ctx.events.find(e=>e.id===resultId&&e.project===project.id&&!e.hidden)),
     enabled:space?.components,project,report,refs,tt,load,put,icon,esc,toast,sections,preview,stage,
     back:backLink(space?threadURL(space):"#/activity/projects",space?.name||"Projects"),
-    review:reviewURL(project),more:more(project.title),
+    review:reviewURL(project),projectMenu:projectActions(ctx,project,"document"),
+    rooms:ctx.rooms.filter(r=>!r.mine.hidden&&r.items.some(p=>p.id===project.id)).map(r=>({name:r.name,url:threadURL(r)})),
+    directory:{
+      identities:ctx.clients.map(c=>({id:c.id,name:c.name,url:"#/library/clients/"+encodeURIComponent(c.id)})),
+      workflows:ctx.boards.map(w=>({id:w.id,name:w.name,url:"#/workflows/"+encodeURIComponent(w.id)})),
+    },
     files:files.map((f,i)=>{
       const source=fileKey(f.url||f.src),position=positions.get(source)??(positions.size?-1:i)
       return {...f,position,aliases:aliases.get(versionKey(f)),id:source.match(/file-[a-z0-9]+/i)?.[0]||"r"+(report?.at??0)+"-"+i}
