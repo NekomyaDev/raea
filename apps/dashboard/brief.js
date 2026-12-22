@@ -4,7 +4,7 @@ import { projectNotes } from "/project-notes.js"
 import { icon, logo } from "/ui.js"
 import { style } from "/brief-style.js"
 import { sourceConnections, stageFiles } from "/source-connections.js"
-import { sourceDraft, sourceKey, folderLink, briefLinks, footageDestination } from "/source-draft.js"
+import { sourceDraft, sourceKey, folderLink, briefLinks, footageDestination, pickedSource } from "/source-draft.js"
 import { sourceReview } from "/source-review.js"
 import { attachmentBar, placeKey as pkey, sourcePicker } from "/source-picker.js"
 import { floating } from "/sheet.js"
@@ -61,8 +61,8 @@ export function briefField({ label = "Brief", required = false, hint = "", write
   }
   const sayFt = (m) => { const e = ft?.querySelector(".brf-ft-s"); if (e) e.textContent = m || "" }
   const picker = ft && sourcePicker(ft,keep,{
-    api, current:()=>places,
-    paste:(url,folder)=>add({name:folder.app==="drive"?"Google Drive folder":"Air board",url,sub:"Checking folder…",mark:icon("folder",16),state:"ok"}),
+    api, review, current:()=>places,
+    paste:(url,folder)=>add({name:folder.app==="drive"?"Google Drive folder":"Air board",url,sub:"Checking folder…",mark:logo(folder.app,16),state:"ok"}),
     remove:p=>apply([pkey(p)],[]),
     apply,
   })
@@ -75,7 +75,7 @@ export function briefField({ label = "Brief", required = false, hint = "", write
     places = places.filter(p=>!removed.includes(pkey(p)))
     for (const o of added) {
       dismissed.delete(pkey(o))
-      if (!places.some(p=>pkey(p)===pkey(o))) places.push({library:o.library,folder:o.folder,name:o.name,files:o.files,by:"you"})
+      if (!places.some(p=>pkey(p)===pkey(o))) places.push(pickedSource(o))
     }
     sayFt("")
     drawList()
@@ -163,7 +163,13 @@ export function briefField({ label = "Brief", required = false, hint = "", write
       li.innerHTML = `<span class="brf-ic">${x.mark}</span><span class="brf-n">${x.url ? `<a target="_blank" rel="noopener"></a>` : `<b></b>`}<small></small>${x.state === "up" ? `<i class="brf-p" style="--p:${Math.round((x.p ?? 0) * 100)}%"></i>` : ""}</span><button type="button" class="brf-x" aria-label="Remove">${icon("close", 13)}</button>`
       const n = li.querySelector("a, b")
       n.textContent = x.name
-      if (x.url) n.href = x.url
+      if (x.url) {
+        n.href = x.url
+        n.title = "Open "+x.name+" in a new tab"
+        n.insertAdjacentHTML("afterend", `<a class="brf-open" target="_blank" rel="noopener" aria-label="Open in new tab">${icon("external",14)}</a>`)
+        n.nextElementSibling.href=n.href
+        n.nextElementSibling.setAttribute("aria-label",n.title)
+      }
       li.querySelector("small").textContent = x.state === "up" ? `Uploading · ${Math.round((x.p ?? 0) * 100)}%` : x.state === "bad" ? x.error : x.sub
       if(x.root && !x.resolved && x.checked && canConnect){
         for(const once of [true,false]){
