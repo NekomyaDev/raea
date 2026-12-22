@@ -38,6 +38,8 @@ export interface Places {
   in: number[][];
   /** where a clip may end: [first, last] pairs, in the take's seconds */
   out: number[][];
+  /** Audible spans in transcript gaps that automatic tightening must preserve (source seconds). */
+  protected?: number[][];
 }
 
 /** one take as prep gives it: its file (as <Video> takes it), its transcript, and its places when they were made */
@@ -131,9 +133,11 @@ function tightParts(
   places: Places,
   fps: number,
   gap: number,
+  measured: boolean,
 ): [number, number][] {
   const inside = ws.filter((w) => ((w.start + w.end) / 2) * fps >= s && ((w.start + w.end) / 2) * fps < e).sort((x, y) => x.start - y.start);
   if (!inside.length) return [[s, e]];
+  const protectedAudio = (a: number, b: number) => places.protected?.some(([lo, hi]) => lo * fps < b && hi * fps > a);
   const drop = dropped(inside);
   const kept = inside.map((w, i) => ({ ...w, i })).filter((w) => !drop.has(w.i));
   if (!kept.length) return [[s, e]];
@@ -146,23 +150,23 @@ function tightParts(
   const first = kept[0];
   const lastOutBefore = inside.slice(0, first.i).reduce((t, w) => Math.max(t, w.end), s / fps);
   let a = s;
-  if (first.start - lastOutBefore > LEAD || first.i > 0) {
+  if ((measured && first.start - lastOutBefore > LEAD) || first.i > 0) {
     const f = within(first.start - LEAD, places.in, lastOutBefore, first.start, fps) ?? (first.i > 0 ? edge(lastOutBefore, first.start) : null);
-    if (f !== null && f > s) a = f;
+    if (f !== null && f > s && !protectedAudio(s, f)) a = f;
   }
   const last = kept[kept.length - 1];
   const firstOutAfter = inside.slice(last.i + 1).reduce((t, w) => Math.min(t, w.start), e / fps);
   let b = e;
-  if (firstOutAfter - last.end > TAIL || last.i < inside.length - 1) {
+  if ((measured && firstOutAfter - last.end > TAIL) || last.i < inside.length - 1) {
     const f = within(last.end + TAIL, places.out, last.end, firstOutAfter, fps) ?? (last.i < inside.length - 1 ? edge(last.end, firstOutAfter) : null);
-    if (f !== null && f < e) b = f;
+    if (f !== null && f < e && !protectedAudio(f, e)) b = f;
   }
   const cuts: [number, number][] = [];
   for (let k = 1; k < kept.length; k++) {
     const p = kept[k - 1];
     const n = kept[k];
     const between = inside.slice(p.i + 1, n.i);
-    if (!between.length && n.start - p.end <= gap + 0.005) continue;
+    if (!between.length && (!measured || n.start - p.end <= gap + 0.005)) continue;
     // where the part before may end: after p, before anything taken out; where the next may start: after what's taken
     // out, before n
     const outHi = between.length ? between[0].start : n.start;
@@ -170,7 +174,7 @@ function tightParts(
     const o = within(p.end + gap / 2, places.out, p.end, outHi, fps) ?? (between.length ? edge(p.end, outHi) : null);
     if (o === null) continue;
     const i = within(n.start - gap / 2, places.in, Math.max(inLo, o / fps), n.start, fps) ?? (between.length ? edge(Math.max(inLo, o / fps), n.start) : null);
-    if (i === null || i - o < least) continue;
+    if (i === null || i - o < least || protectedAudio(o, i)) continue;
     cuts.push([o, i]);
   }
   const parts: [number, number][] = [];
@@ -310,7 +314,10 @@ export function takes(table: Record<string, TakeSource>, points: Record<string, 
     const b = at(to, "end");
     if (!(b > a)) throw new RangeError(`take("${name}", ${JSON.stringify(from)}, ${JSON.stringify(to)}): it ends (${b.toFixed(2)} s) before it starts (${a.toFixed(2)} s)`);
     // a phrase's edge moves outward only, so its first and last words stay whole; seconds move to the nearest place
-    let s = pause(a, places.in, fps, reach, typeof from === "string" ? -1 : 0);
+    // An answer can begin well before its first token. Keep that onset when a source
+    // time or a phrase would start in the protected audio immediately before the word.
+    const onset = places.protected?.find(([lo,hi]) => a > lo && a <= hi + 1/fps && ws.some(w => Math.abs(w.start-hi) <= 1/fps));
+    let s = onset ? pause(onset[0], places.in, fps, reach, -1) : pause(a, places.in, fps, reach, typeof from === "string" ? -1 : 0);
     let e = pause(b, places.out, fps, reach, typeof to === "string" ? 1 : 0);
     // seconds moved to the nearest place never lose a word they hold (its middle inside them): a line's last word said
     // straight into another voice has no place before that voice, and the nearest was inside the line (12-14, a street
@@ -346,7 +353,7 @@ export function takes(table: Record<string, TakeSource>, points: Record<string, 
       [s, e] = whole;
     }
     const whole: [number, number][] = [[s, e]];
-    const spans = tight === false ? whole : tightParts(timed, s, e, places, fps, tight);
+    const spans = tight === false ? whole : tightParts(timed, s, e, places, fps, tight, !rough);
     const parts: Part[] = [];
     let length = 0;
     for (const [x, y] of spans) {
