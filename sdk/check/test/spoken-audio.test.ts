@@ -60,3 +60,54 @@ test("quieter replies stay intact across different speaking speeds and onset del
     expect(tighten(words,{levels:db}).cuts.every(c=>c.to<=onset+0.01)).toBe(true)
   }
 })
+
+import { takes } from "../../video/src/take.tsx"
+import { audibleGap } from "../../video/src/airgaps.ts"
+test("isolated peaks in a long noisy pause do not hide a usable out point",()=>{
+  const db:number[]=Array.from({length:250},(_,i)=>i%13===0 ? -39 : -56)
+  expect(audibleGap(db,-23,0,2)).toBeNull()
+  for (let i=77;i<106;i++) db[i]=i%3===0 ? -55 : -29
+  const span=audibleGap(db,-23,0,2)!
+  expect(span[0]).toBeGreaterThan(.45)
+  expect(span[0]).toBeLessThan(.78)
+  expect(span[1]).toBeGreaterThan(1.05)
+  expect(span[1]).toBeLessThan(1.36)
+})
+
+test("the quiet closure before a delayed release is never an out point, including after frame rounding",()=>{
+  const words=[{text:"Thanks.",start:.38,end:1.4},{text:"Next.",start:2.8,end:3.3}]
+  for(const lag of [7,10,12]){
+    const db=Array.from({length:355},(_,i)=>i>=38&&i<138||i>=280&&i<330?-23:i%14===0?-39:-55)
+    const highDb=db.map((v,i)=>i>=140+lag&&i<156+lag?v-3:v-22)
+    const l={start:0,db,highDb}
+    const points=gapsOf("talk.mov",words,l)
+    expect(clipCheck("talk.mov",.17,1.4,words,l).cuts?.end).toBe(true)
+    expect(clipCheck("talk.mov",.17,1.85,words,l).cuts).toBeNull()
+    const choose=takes({talk:{src:"talk.mov",words,points}})
+    for(const fps of [24,25,30,50,60])for(const tight of [false,.25] as const){
+      const clip=choose("talk",.17,1.83,{fps,tight})
+      expect(clip.endAt/fps).toBeGreaterThan((156+lag)/100)
+      expect(clip.endAt/fps).toBeLessThan(2)
+    }
+  }
+})
+
+test("the next sentence's initial sound does not belong to the preceding word",()=>{
+  const db=Array.from({length:330},(_,i)=>i>=45&&i<130 || i>=169&&i<205 ? -19 : -51)
+  const highDb=db.map((d,i)=>i>=154 && i<166?d-2:d-20)
+  for(const [end,start] of [[1.3,1.6],[1.39,1.4]]){
+    const words=[{text:"Done.",start:.45,end},{text:"Start.",start,end:2.2}]
+    expect(clipCheck("talk.mov",.1,1.4,words,{start:0,db,highDb}).cuts).toBeNull()
+  }
+})
+
+test("an isolated dip under a quieter speaker is not a safe sentence boundary",()=>{
+  const dialogue=[{text:"Ready?",start:.2,end:1.3},{text:"Now.",start:1.6,end:2.02},{text:"Wait.",start:2.26,end:2.82}]
+  const db=Array.from({length:360},(_,i)=>i>=20&&i<130?-11:i>=160&&i<215||i>=226&&i<282?-36:-54)
+  db[199]=db[200]=-54
+  const heard={start:0,db}
+  expect(clipCheck("panel.wav",.04,2,dialogue,heard).cuts?.end).toBe(true)
+  expect(clipCheck("panel.wav",.04,2.2,dialogue,heard).cuts).toBeNull()
+  const ready=gapsOf("panel.wav",dialogue,heard)
+  expect(ready.out.some(([a,b])=>a<=2&&b>=2)).toBe(false)
+})

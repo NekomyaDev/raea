@@ -153,10 +153,12 @@ test("the sound pack's measures", async () => {
   assert.match(quiet!.says, /gainDb to 15\.0/)
   assert.equal(b.filter((x) => x.kind === "level").length, 1, "the lines within 4 dB of each other pass")
   const sfx = b.find((x) => x.kind === "effect-unheard")
-  assert.equal(sfx?.level, "error")
-  assert.match(sfx!.says, /18 dB under the voice/)
+  assert.equal(sfx, undefined)
+  const quietCue=balance([...heard.slice(0,4),{...heard[4],level:-42}],30).find(x=>x.kind==="effect-unheard")
+  assert.equal(quietCue?.level,"warn")
+  assert.doesNotMatch(quietCue!.says,/gainDb/)
   assert.equal(b.find((x) => x.kind === "music")?.level, "warn")
-  ok("a line 15 dB under the others is an error with the gain that evens it; an effect 18 dB under is unheard; buried music is said")
+  ok("a line 15 dB under the others is an error with the gain that evens it; a restrained effect is allowed; buried music is said")
 
   assert.equal(busOf({ ...clip(0, 1), bus: undefined, src: "/x/media/elevenlabs/sfx_tap.mp3" }), "sfx")
   assert.equal(busOf({ ...clip(0, 1), bus: undefined, src: "/x/media/raw/Interview1.MOV" }), "voice")
@@ -267,4 +269,43 @@ test("an edge with no pause that plays a fragment of another sentence or a fille
   const out = editPoints(clip(2.0, 3.58), 30, words, take)
   assert.deepEqual(kinds(out), [["error", "fragment"]])
   assert.match(out[0].says, /a fragment of “Use” \(the next sentence\) is heard as the clip ends/)
+})
+
+test("an accent cannot mask the quieter person speaking under it",()=>{
+  const heard=(kind:Heard["kind"],from:number,level:number):Heard=>({
+    kind,level,clip:{src:kind+".wav",bus:kind,at:0,from,to:from+(kind==="sfx"?5:30)}
+  })
+  const lines=[heard("voice",0,-12),heard("voice",30,-16),heard("voice",60,-12)]
+  const testMix=(accent:Heard)=>balance([...lines,accent],30).filter(x=>x.level==="error")
+  assert.equal(testMix(heard("sfx",35,-14)).length,1)
+  assert.equal(testMix(heard("sfx",35,-21)).length,0)
+  assert.equal(testMix(heard("sfx",100,-14)).length,0)
+  assert.equal(testMix(heard("music",0,-12)).length,1)
+  const click=heard("music",0,-40)
+  click.clip={...click.clip,src:"location.wav",to:15,bus:undefined}
+  assert.equal(balance([...lines,click],30).filter(x=>x.kind==="music").length,0)
+})
+
+test("an empty or silent music file cannot qualify as an audible bed",async()=>{
+  for(const db of [[],Array(100).fill(-100)]){
+    const m={sounds:{fps:30,clips:[{src:"bed.wav",bus:"music",at:0,from:0,to:30}]}}
+    const result=await soundOf({manifest:m,take:(s:string)=>s,levels:()=>({start:0,db})} as never)
+    assert.ok(result.findings.some(x=>x.level==="error" && x.says.includes("bed.wav")))
+  }
+})
+
+test("flag sharp attacks in the backing track or cues without raising quiet accents",async()=>{
+  const result=async(bus:string,peaks:number[],high:number,rest=-60)=>{
+    const db=Array(500).fill(-26),highDb=Array(500).fill(rest)
+    for (const i of peaks){db[i]=-15;highDb[i]=high}
+    const m={sounds:{fps:30,clips:[{src:"asset.wav",bus,at:0,from:0,to:150}]}}
+    const r=await soundOf({manifest:m,take:(s:string)=>s,levels:()=>({start:0,db,highDb})} as never)
+    return r.findings.filter(x=>x.kind==="harsh")
+  }
+  const beats=[59,174,290,405]
+  assert.equal((await result("music",beats,-21))[0]?.at,.59)
+  assert.equal((await result("music",[59],-21)).length,0)
+  assert.equal((await result("music",beats,-46)).length,0)
+  assert.equal((await result("music",beats,-21,-25)).length,0)
+  assert.equal((await result("sfx",[13],-21)).length,1)
 })

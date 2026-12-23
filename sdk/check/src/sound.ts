@@ -8,7 +8,7 @@ import { cutLine, ENDS, interrupted, isFiller, JITTER, pct, SPOKEN_WORD_MAX as W
 
 
 /** Bump when the rules change so cached points and rendered checks agree. */
-export const TAKE_CHECK_VERSION = 3
+export const TAKE_CHECK_VERSION = 9
 
 /** a voice clip's speech level is its take's loud 10 ms frames (the 90th percentile) inside the clip */
 const SPEECH_Q = 0.9
@@ -30,13 +30,13 @@ const APART = 0.03
 /** lines this far apart (dB) are an error, a warning */
 const LEVEL_ERROR = 6
 const LEVEL_WARN = 4
-/** an effect this far under the voice (dB) isn't heard */
-const SFX_UNDER = 10
+/** A very quiet cue may be intentional. Never prescribe a boost from its peak alone. */
+const SFX_UNDER = 20
 /** music: further under than this isn't heard, closer than this fights the words */
 const MUSIC_LOST = 26
 const MUSIC_FIGHTS = 10
 
-export type Finding = { level: "error" | "warn"; kind: "edit-in-word" | "edit-on-sound" | "fragment" | "filler" | "mid-line" | "level" | "effect-unheard" | "music" | "manifest"; at: number | null; says: string; fix?: string }
+export type Finding = { level: "error" | "warn"; kind: "edit-in-word" | "edit-on-sound" | "fragment" | "filler" | "mid-line" | "level" | "effect-unheard" | "harsh" | "masking" | "music" | "manifest"; at: number | null; says: string; fix?: string }
 
 const MUSIC = /music|bed|score/i
 const SFX = /sfx|fx|effect|foley|sting/i
@@ -84,11 +84,17 @@ export const quietUnder = (l: Levels, ref: number) => Math.min(ref - GAP_LEAST, 
 
 /** Keep a little air on both sides of a sustained high-frequency consonant.
  * Require 30 ms above the local noise floor so a click or steady hiss does not block an edit. */
-function consonant(l: Levels, t: number): boolean {
+function consonant(l: Levels, t: number, words: Word[]): boolean {
   if (!l.highDb) return false
   const i = Math.round((t - l.start) * 100)
+  // A stop can go quiet before it releases into a sibilant. Look past the
+  // closure at a word end, never into the next transcribed onset.
+  const release = words.find(w => t >= w.end - JITTER && t <= w.end + 0.14)
+  const onset = release && words.find(w => w !== release && w.start >= t - JITTER)?.start
+  const stop = release ? Math.min(release.end + .20, onset ?? Infinity) : t
+  const ahead = Math.max(8, Math.round((stop-t)*100))
   let run = 0, floor: number | undefined
-  for (let k = Math.max(0, i - 8); k < Math.min(l.db.length, i + 8); k++) {
+  for (let k = Math.max(0, i - 8); k < Math.min(l.db.length, i + ahead); k++) {
     if (l.highDb[k] < Math.max(-70, l.db[k] - 6)) { run = 0; continue }
     floor ??= pct(l.highDb.slice(Math.max(0, i - 50), i + 50), FLOOR_Q) + GAP_FLOOR
     if ((run = l.highDb[k] > floor ? run + 1 : 0) >= 3) return true
@@ -98,7 +104,7 @@ function consonant(l: Levels, t: number): boolean {
 
 export function nearestGap(l: Levels, t: number, ref: number, words: Word[], inside: 1 | -1, limit: number): number | null {
   const under = quietUnder(l, ref)
-  const quiet = (c: number) => (inside === 1 ? c <= limit : c >= limit) && peak(l, c - 0.02, c + 0.02) <= under && !consonant(l, c) && !words.some((w) => c > w.start - 0.01 && c < w.end + 0.01)
+  const quiet = (c: number) => (inside === 1 ? c <= limit : c >= limit) && peak(l, c - 0.02, c + 0.02) <= under && !consonant(l, c, words) && !words.some((w) => c > w.start - 0.01 && c < w.end + 0.01)
   for (let d = 0; d <= NEAR + 1e-9; d += 0.01) {
     for (const s of d ? [-1, 1] : [1]) {
       const c = t + s * d
@@ -239,11 +245,13 @@ export function editPoints(c: Clip, fps: number, given: Word[], l: Levels): Find
   const dur = (c.to - c.from) / fps
   const tin = c.at
   const tout = c.at + dur
-  const ref = speechLevel(l, tin, tout, words)
   const name = path.basename(c.src)
+  if (!l.db.length && words.some(w => w.end > tin && w.start < tout))
+    return [{level:"error", kind:"manifest", at:null, says:`Cannot verify speech in ${name} at ${secs(tin)}. Restore the source audio or decode it again before trimming.`}]
+  const ref = speechLevel(l, tin, tout, words)
   for (const [edge, t, cutAt, inside] of [["in", tin, c.from / fps, 1], ["out", tout, c.to / fps, -1]] as const) {
     const where = `the ${edge === "in" ? "start" : "end"} of the clip at ${secs(cutAt)} (${name} ${secs(t)})`
-    if (consonant(l, t) && words.some(w => t >= w.start - NEAR && t <= w.end + NEAR)) {
+    if (consonant(l, t, words) && words.some(w => t >= w.start - NEAR && t <= w.end + NEAR)) {
       out.push({ level: "error", kind: "edit-on-sound", at: cutAt, says: `${where} is too close to a sustained consonant. Keep the complete line or move to a clear pause.` })
       continue
     }
@@ -280,8 +288,23 @@ export function editPoints(c: Clip, fps: number, given: Word[], l: Levels): Find
     }
     // (where the take dips to quiet at all between them there was a place to cut: 59.53 s in run 39's client D, 30 ms past a
     // dip to -32 dB, on "I" at -9, stays a cut word)
+    // A turn in one speaker's transcript can sit inside another speaker's word.
+    // Never let the adjacent pair hide a word crossing the actual edit.
+    const crossing = words.some(w => w !== prev && w !== next && w.start + SEAM < t && w.end - SEAM > t && w.end - w.start <= WORD_MAX)
     const runOn = prev && next && next.start - prev.end <= NEAR && !dipsBetween(l, prev.end, next.start, quietUnder(l, ref)) ? { at: t, before: prev.text, after: next.text } : undefined
-    const seam = seams(words).find((x) => Math.abs(x.at - t) <= SEAM) ?? runOn
+    const seam = crossing ? undefined : seams(words).find((x) => Math.abs(x.at - t) <= SEAM) ?? runOn
+    // A quieter guest may never reach the host's speech threshold. At a
+    // transcribed boundary require a real pause if sound stands above the
+    // local background on BOTH sides. Keep intentional tight mid-line seams.
+    if ((!seam || ENDS.test(seam.before.trim())) && words.some(w => Math.min(Math.abs(w.start-t),Math.abs(w.end-t)) <= JITTER)) {
+      const local = Math.max(-70, pct(frames(l,Math.max(l.start,t-.7),Math.min(t+.7,l.start+(l.db.length-1)/100)),FLOOR_Q) + GAP_LEAST)
+      if (peak(l,edge === "in" ? t : t-.01,edge === "in" ? t+.01 : t) < ref - ON_SOUND &&
+          pct(frames(l,t-.09,t-.01),.65) > local && pct(frames(l,t,t+.08),.65) > local &&
+          !quietBetween(l,t-JITTER,t+JITTER,local,JITTER)) {
+        out.push({level:"error",kind:"edit-on-sound",at:cutAt,says:`${where} splits sustained audio on both sides of a word boundary. Check the quieter speaker and keep the full reply through a measured pause.`})
+        continue
+      }
+    }
     if (seam) {
       const here = edge === "in" ? peak(l, t, t + 0.01) : peak(l, t - 0.01, t)
       // A softer syllable across a sentence break can fall below the loudest voice's threshold.
@@ -348,6 +371,26 @@ export function editPoints(c: Clip, fps: number, given: Word[], l: Levels): Find
   return out
 }
 
+/** The music median misses short, bright claps. Look for separate high-band
+ * attacks well above the local background. Never run this on the speaker. */
+export function sharpCues(c:Clip, fps:number, kind:"music"|"sfx", l:Levels): Finding[] {
+  const high = l.highDb
+  if (!high?.length) return []
+  const hits:number[] = []
+  for (let i=0; i<high.length; i++) {
+    if (high[i]+(c.gainDb ?? 0) < -45 || high[i]<l.db[i]-18) continue
+    const start = l.start + i/100 - c.at
+    if (start < 0 || start >= (c.to-c.from)/fps) continue
+    const floor = pct(high.slice(Math.max(0,i-18),i+19),.35)
+    if (high[i]-floor < 15) continue
+    hits.push(start)
+    i+=18
+  }
+  if (hits.length < (kind==="music" && (c.to-c.from)>=fps ? 3 : 1)) return []
+  const at=c.from/fps+hits[0]
+  return [{level:"warn",kind:"harsh",at,says:`${path.basename(c.src)} has ${hits.length} bright ${hits.length===1 ? "attack" : "attacks"} starting at ${secs(at)}. Audition the final mix there. Soften the percussion or replace the cue if it distracts from the action or voice.`}]
+}
+
 export type Heard = { clip: Clip; kind: "voice" | "music" | "sfx"; level: number }
 
 /** each voice line against the cut's others; effects and music against the voice */
@@ -362,16 +405,26 @@ export function balance(heard: Heard[], fps: number): Finding[] {
     const g = (h.clip.gainDb ?? 0) - d
     out.push({ level: Math.abs(d) >= LEVEL_ERROR ? "error" : "warn", kind: "level", at: h.clip.from / fps, says: `the line at ${secs(h.clip.from / fps)} (${path.basename(h.clip.src)} ${secs(h.clip.at)}) is ${Math.abs(d).toFixed(0)} dB ${d < 0 ? "under" : "over"} the cut's other lines${d < 0 ? ": too quiet to hear, though a transcriber still hears it" : ""}. Set its gainDb to ${g.toFixed(1)} (now ${(h.clip.gainDb ?? 0).toFixed(1)})` })
   }
+  const under = (h: Heard) => voice.filter(v => v.clip.from < h.clip.to && h.clip.from < v.clip.to)
   for (const h of heard.filter((x) => x.kind === "sfx")) {
+    const speaking = under(h)
     const d = h.level - mid
-    if (d <= -SFX_UNDER)
-      out.push({ level: "error", kind: "effect-unheard", at: h.clip.from / fps, says: `the effect at ${secs(h.clip.from / fps)} (${path.basename(h.clip.src)}) peaks ${(-d).toFixed(0)} dB under the voice: no one hears it. Set its gainDb to about ${((h.clip.gainDb ?? 0) - d - 4).toFixed(1)} (4 dB under the voice), or cut it` })
+    const over = h.level - Math.min(...speaking.map(v => v.level))
+    if (over >= -3)
+      out.push({ level:"error", kind:"masking", at:h.clip.from / fps, says:`The effect at ${secs(h.clip.from / fps)} (${path.basename(h.clip.src)}) competes with the dialogue. Lower it by ${Math.ceil(over+9)} dB or move it into a pause.` })
+    else if (d <= -SFX_UNDER)
+      out.push({ level:"warn", kind:"effect-unheard", at:h.clip.from / fps, says:`The effect at ${secs(h.clip.from/fps)} peaks ${(-d).toFixed(0)} dB under the voice. Compare with and without it. Omit it if the picture reads as well without it.` })
   }
   for (const h of heard.filter((x) => x.kind === "music")) {
     // a music file on no bus is ducked under the talking by the default mix, so it's heard that much lower
-    const d = h.level - mid + (h.clip.bus ? 0 : DEFAULT_DUCK)
+    const speaking = under(h)
+    if (!speaking.length) continue
+    const d = h.level - pct(speaking.map(v => v.level), 0.5) + (h.clip.bus ? 0 : DEFAULT_DUCK)
+    // Unlabelled short location sounds share the default music bus.
+    // A quiet lid click is not a buried music bed.
+    if (d < -MUSIC_LOST && !h.clip.bus && h.clip.to-h.clip.from < fps) continue
     if (d < -MUSIC_LOST) out.push({ level: "warn", kind: "music", at: h.clip.from / fps, says: `the music (${path.basename(h.clip.src)}) sits ${(-d).toFixed(0)} dB under the voice: it's barely there. A bed under speech sits 12 to 20 dB under: gainDb about ${((h.clip.gainDb ?? 0) - d - 16).toFixed(1)}` })
-    else if (d > -MUSIC_FIGHTS) out.push({ level: "warn", kind: "music", at: h.clip.from / fps, says: `the music (${path.basename(h.clip.src)}) is within ${MUSIC_FIGHTS} dB of the voice: it fights the words. gainDb about ${((h.clip.gainDb ?? 0) - d - 16).toFixed(1)}` })
+    else if (d > -MUSIC_FIGHTS) out.push({ level: d >= 0 ? "error" : "warn", kind: "music", at: h.clip.from / fps, says: `the music (${path.basename(h.clip.src)}) is within ${MUSIC_FIGHTS} dB of the voice: it fights the words. gainDb about ${((h.clip.gainDb ?? 0) - d - 16).toFixed(1)}` })
   }
   return out
 }
