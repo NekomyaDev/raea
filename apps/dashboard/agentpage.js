@@ -31,7 +31,7 @@ const TOOLS = [
   { id: "data", name: "Pulls data", what: "Paid data endpoints: app stores, reviews, other social networks, company and people data, scrapers", by: "Monid", ic: "gauge" },
   { id: "generate", name: "Generates media", what: "Pictures, video, voices and music from made's models (Kling, Veo, Flux, ElevenLabs…)", by: "made", ic: "sparkles" },
 ]
-/** what's installed on every agent's computer (the box: sdk/cloud/deploy/fly/Dockerfile): shown as tools it has, with
+/** what's installed on every agent's computer (sdk/cloud/deploy/host/agent/Dockerfile): shown as tools it has, with
  *  the commands it runs, not switched (11-23, Shane: tools apart from scopes, and "too vanilla") */
 const COMPUTER = [
   { name: "Shell and files", what: "Runs commands and keeps its work in the project's own repo", logos: ["git-scm.com"], cmds: ["bash", "git"] },
@@ -79,7 +79,7 @@ const MODELS = [
   ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
   ["gemini", "Gemini, Google's pick"],
 ]
-/** the coding agent it runs as on raea cloud's box (harness/agents.ts ENGINES; 11-24, Shane: "pair an agent with an
+/** the coding agent it runs as on raea cloud (harness/agents.ts ENGINES; 11-24, Shane: "pair an agent with an
  *  ACP provider like Claude or Antigravity"): automatic follows the model. Each has the models it runs */
 const ENGINES = [
   [null, "Automatic", "models", "Follows its model: Claude's run on Claude Code, Gemini's on Antigravity, GPT's on Codex"],
@@ -89,7 +89,7 @@ const ENGINES = [
 ]
 const isGemini = (m) => /^gemini(-|$)/.test(m ?? ""), isGpt = (m) => /^(gpt|codex)(-|$)/.test(m ?? "")
 export const engineOf = (e) => ENGINES.find(([id]) => id === (e ?? null)) ?? ENGINES[0]
-/** what Claude Code offers on any Claude sign-in, by family (the box's agent picks the newest of each) */
+/** what Claude Code offers on any Claude sign-in, by family (its agent picks the newest of each) */
 const CLAUDE_MODELS = [["claude-opus", "Claude Opus"], ["claude-sonnet", "Claude Sonnet"], ["claude-haiku", "Claude Haiku"]]
 const ENGINE_PROVIDER = { "claude-acp": "claude", "antigravity-acp": "google", "codex-acp": "openai" }
 /** the models the workspace's connected sign-ins offer (11-25, Shane: every agent can pick, or default to, an engine,

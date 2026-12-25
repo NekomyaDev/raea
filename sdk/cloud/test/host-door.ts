@@ -1,0 +1,75 @@
+// deploy/host/door.ts: each workspace's token reaches its own server and no other, and nothing past a farm's routes
+import { KEY, MODEL } from "../../../zoo/providers/groq/groq.ts"
+import assert from "node:assert/strict"
+import door, { homesPass, rollPass, tokenOf, wordsPass } from "../deploy/host/door.ts"
+
+const seen: { to: string; path: string; auth: string | null; body: string }[] = []
+const server = (to: string) => ({ async fetch(u: string, i: RequestInit) {
+  const r = new Request(u, { ...i, ...(i.body ? { duplex: "half" } : {}) } as RequestInit)
+  seen.push({ to, path: new URL(u).pathname + new URL(u).search, auth: r.headers.get("authorization"), body: await r.text() })
+  return u.endsWith("/v1/widen") ? Response.json({ words: [{ text: "wide" }] }) : Response.json({ to })
+} })
+const K = "k".repeat(40), H = tokenOf(K, "host", "1"), H2 = tokenOf(K, "host", "2")
+const a = tokenOf(K, "door", "1"), b = tokenOf(K, "door", "2")
+const env = { SERVERS_KEY: K, HOST_1: server("one"), HOST_2: server("two"), [KEY]: "k" }
+const ask = (path: string, token: string, init: RequestInit = {}) => (door.fetch as (r: Request, e: unknown) => Promise<Response>)(new Request(`https://door${path}`, { ...init, headers: { authorization: `Bearer ${token}`, ...init.headers } }), env)
+
+assert.deepEqual(await (await ask("/v1/health", a)).json(), { to: "one" })
+assert.deepEqual(await (await ask("/v1/jobs?args=%5B%22render%22%5D", b, { method: "POST", body: "tar" })).json(), { to: "two" })
+assert.deepEqual(seen.map((s) => [s.to, s.auth, s.path, s.body]), [["one", `Bearer ${H}`, "/v1/health", ""], ["two", `Bearer ${H2}`, "/v1/jobs?args=%5B%22render%22%5D", "tar"]])
+for (const t of ["", "x", H, wordsPass(H), a.slice(1), tokenOf(K, "door", "3"), tokenOf("", "door", "1")]) assert.equal((await ask("/v1/health", t)).status, 401, t)
+for (const p of ["/v1/shell", "/v1/widen", "/v1/files", "/v1/jobs/../shell", "/"]) assert.equal((await ask(p, a)).status, 404, p)
+assert.equal(seen.length, 2)
+
+const real = globalThis.fetch
+let tries = 0
+globalThis.fetch = (async (_u: string, i: RequestInit) => {
+  const f = i.body as FormData
+  assert.equal(f.get("model"), MODEL)
+  assert.ok(String(f.get("prompt")).length > 10)
+  return ++tries < 2 ? new Response("", { status: 429 }) : Response.json({ duration: 1, text: "hi", words: [{ word: " hi ", start: 0, end: 0.2 }, { word: " " }] })
+}) as typeof fetch
+const w = await ask("/v1/words?language=en", a, { method: "POST", body: "mp3" })
+assert.deepEqual(await w.json(), { model: "groq/whisper-large-v3", duration: 1, text: "hi", words: [{ text: "wide" }] })
+assert.deepEqual(JSON.parse(seen.at(-1)!.body), { words: [{ text: "hi", start: 0, end: 0.2 }], mp3: "bXAz" })
+// a server's own index job: heard on raea's key by the pass made for it, for the one model, and by no other token
+const piece = (model: string) => { const f = new FormData(); f.set("model", model); f.set("prompt", "a prompt long enough"); f.set("file", new Blob(["x"]), "p.mp3"); return f }
+assert.equal((await ask("/v1/transcribe", wordsPass(H), { method: "POST", body: piece(MODEL) })).status, 200)
+assert.equal((await ask("/v1/transcribe", wordsPass(H), { method: "POST", body: piece("other") })).status, 400)
+for (const t of [a, H, "", wordsPass("another")]) assert.equal((await ask("/v1/transcribe", t, { method: "POST", body: piece(MODEL) })).status, 401)
+globalThis.fetch = real
+// a project's machine at its address, through its workspace's token alone
+assert.deepEqual(await (await ask("/agents/t-1/v1/shell?x=1", a, { method: "POST", body: "{}" })).json(), { to: "one" })
+assert.equal(seen.at(-1)!.path, "/agents/t-1/v1/shell?x=1")
+for (const p of ["/agents/", "/agents/T/x", "/agents/../v1/widen"]) assert.equal((await ask(p, a)).status, 404, p)
+
+// homes: a server's own under its number, by its own pass and no other
+const store = new Map<string, { body: string; sha256: string }>(), going = new Map<string, { at: string; sha256: string; parts: string[] }>()
+const up2 = (id: string) => ({ uploadId: id, uploadPart: async (n: number, d: ArrayBuffer) => ((going.get(id)!.parts[n - 1] = Buffer.from(d).toString()), { partNumber: n, etag: "e" }), complete: async () => (store.set(going.get(id)!.at, { body: going.get(id)!.parts.join(""), sha256: going.get(id)!.sha256 }), { size: 1 }) })
+Object.assign(env, { HOMES: {
+  get: async (k: string) => (store.has(k) ? { body: store.get(k)!.body, customMetadata: { sha256: store.get(k)!.sha256 } } : null),
+  delete: async (k: string) => void store.delete(k),
+  createMultipartUpload: async (at: string, o: { customMetadata: { sha256: string } }) => (going.set("u", { at, sha256: o.customMetadata.sha256, parts: [] }), up2("u")),
+  resumeMultipartUpload: (_: string, id: string) => up2(id),
+} })
+const sha = "a".repeat(64), mine = homesPass(H)
+assert.equal((await ask(`/v1/homes/t-1?start=${sha}`, mine, { method: "POST" })).status, 200)
+for (const [n, d] of [[1, "ab"], [2, "c"]]) await ask(`/v1/homes/t-1?upload=u&part=${n}`, mine, { method: "PUT", body: String(d) })
+assert.equal((await ask("/v1/homes/t-1", mine)).status, 404, "not there before all of it is")
+await ask("/v1/homes/t-1?upload=u", mine, { method: "POST", body: '{"parts":[]}' })
+const back = await ask("/v1/homes/t-1", mine)
+assert.deepEqual([await back.text(), back.headers.get("x-raea-sha256"), [...store.keys()]], ["abc", sha, ["1/t-1.tar.zst"]])
+assert.equal((await ask("/v1/homes/t-1", homesPass(H2))).status, 404)
+for (const t of [a, H, wordsPass(H), ""]) assert.equal((await ask("/v1/homes/t-1", t)).status, 401)
+
+// main's builds put on every server by one pass, which opens that alone; and no workspace's token does
+const r = rollPass(K)
+assert.deepEqual(((await (await ask("/v1/servers", r)).json()) as { servers: { server: string; answers: boolean }[] }).servers.map((s) => [s.server, s.answers]), [["1", true], ["2", true]])
+assert.deepEqual(await (await ask(`/v1/servers/2/v1/blobs/${sha}?size=3&at=0`, r, { method: "PUT", body: "abc" })).json(), { to: "two" })
+assert.deepEqual([seen.at(-1)!.path, seen.at(-1)!.auth, seen.at(-1)!.body], [`/v1/blobs/${sha}?size=3&at=0`, `Bearer ${H2}`, "abc"])
+assert.deepEqual(await (await ask(`/v1/servers/1/v1/builds/0.2.0-main.0123456789?oid=${sha}`, r, { method: "POST" })).json(), { to: "one" })
+for (const t of [a, H, mine, wordsPass(H), ""]) assert.equal((await ask("/v1/servers", t)).status, 401)
+assert.equal((await ask("/v1/servers/3/v1/builds/x", r)).status, 404)
+for (const p of ["/v1/servers/1/v1/jobs", "/v1/servers/1/agents/t-1/v1/shell", "/v1/health"]) assert.equal((await ask(p, r)).status, 401, p)
+
+console.log("host-door: ok")

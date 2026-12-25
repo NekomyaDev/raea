@@ -1,4 +1,0 @@
-id: "sdk-cloud-deploy-modal-ingest"
-language: "typescript"
-layer: "application"
-tags: [sdk, project, public]
