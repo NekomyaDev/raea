@@ -9,7 +9,6 @@ use crate::codec::{
     Audio, Backend, EncodeOpts, EncodeStats, Frame, Info, R, VideoDecoder, VideoEncoder, as_of,
 };
 
-mod intel;
 mod mov;
 mod nvidia;
 use nvidia::{nv, NVENC};
@@ -81,7 +80,6 @@ fn video_args(enc: &str, o: &EncodeOpts) -> Vec<String> {
     let q = |q: f32| format!("{:.0}", 30.0 - 20.0 * q.clamp(0.0, 1.0));
     let (nvenc, x264) = (NVENC.map(String::from).to_vec(), ["-c:v", "libx264", "-preset", "medium"].map(String::from).to_vec());
     match (enc, o.quality) {
-        ("h264_qsv", v) => [intel::ENCODER.map(String::from).to_vec(), v.map_or_else(rate, |v| vec!["-global_quality".into(), q(v)])].concat(),
         ("h264_nvenc", Some(v)) => [nvenc, vec!["-rc".into(), "constqp".into(), "-qp".into(), q(v)]].concat(),
         ("h264_nvenc", None) => [nvenc, rate()].concat(),
         ("libx264", Some(v)) => [x264, vec!["-crf".into(), q(v)]].concat(),
@@ -205,13 +203,9 @@ impl Decoder {
         let mut cmd = cli("ffmpeg", false)?;
         cmd.args(["-v", "error"]).args(self.vpx.map(|c| ["-c:v", c]).into_iter().flatten());
         // (a VP8/VP9 with alpha keeps libvpx: NVDEC drops the alpha as ffmpeg's own VP9 decoder does)
-        if self.vpx.is_none() {
-            if intel::on(false)? {
-                cmd.args(intel::decode(&self.info.codec));
-            } else if nv(false) {
-                cmd.args(["-hwaccel", "cuda"]);
-            }
-        }
+        // In software, four threads: ffmpeg's own count held 2 GB a paused 4K HEVC, and drew an ad no sooner
+        cmd.args(if self.vpx.is_none() && nv(false) { ["-hwaccel", "cuda"] } else { ["-threads", "4"] });
+        cmd.args(["-filter_threads", "2"]);
         cmd.args(["-ss", &format!("{start:.6}"), "-i"]).arg(&self.path);
         // NV12 is the source's own planes, so no colour matrix applies to it
         if self.bt709 && !self.nv12 {
@@ -288,6 +282,29 @@ struct Encoder {
     frames: usize,
 }
 
+/// The audio columns as AAC in `out`, beside `video`'s stream as it is when there's one
+fn aac(a: &Audio, video: Option<&Path>, out: &Path) -> R<()> {
+    let bytes: Vec<u8> = (0..a.len()).flat_map(|i| a.channels.iter().flat_map(move |ch| ch[i].to_le_bytes())).collect();
+    let mut cmd = cli("ffmpeg", false)?;
+    cmd.args(["-v", "error", "-y", "-f", "f32le", "-ar", &a.rate.to_string(), "-ac", &a.channels.len().to_string(), "-i", "-"]);
+    if let Some(v) = video {
+        cmd.arg("-i").arg(v).args(["-map", "1:v", "-map", "0:a", "-c:v", "copy", "-movflags", "+faststart", "-shortest"]);
+    }
+    let mut child = cmd.args(["-c:a", "aac", "-b:a", "256k"]).arg(out).stdin(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    // (-shortest can end it before it has read all the sound: its exit says whether it failed)
+    let sent = child.stdin.take().ok_or("ffmpeg stdin")?.write_all(&bytes);
+    let st = child.wait().map_err(|e| e.to_string())?;
+    if st.success() { Ok(()) } else { Err(format!("ffmpeg's AAC exited {st} ({sent:?})")) }
+}
+
+/// The sound through ffmpeg's AAC as a render's file has it, and back: what its master is held to (aac_round_trip in lib.rs)
+pub fn aac_round_trip(a: &Audio) -> R<Audio> {
+    let p = std::env::temp_dir().join(format!("raea-aac-{}-{:?}.m4a", std::process::id(), std::thread::current().id()));
+    let back = aac(a, None, &p).and_then(|()| Ffmpeg.decode_audio(&p));
+    let _ = std::fs::remove_file(&p);
+    back
+}
+
 impl VideoEncoder for Encoder {
     fn push(&mut self, rgba: &[u8]) -> R<()> {
         self.child
@@ -307,50 +324,7 @@ impl VideoEncoder for Encoder {
         }
         let mut audio_codec = String::new();
         if let Some(a) = audio {
-            // mux: the video stream as is, the audio columns as AAC
-            let raw = self.video.with_extension("f32");
-            let mut bytes = Vec::with_capacity(a.len() * a.channels.len() * 4);
-            for i in 0..a.len() {
-                for ch in &a.channels {
-                    bytes.extend_from_slice(&ch[i].to_le_bytes());
-                }
-            }
-            std::fs::write(&raw, bytes).map_err(|e| e.to_string())?;
-            let st = cli("ffmpeg", false)?
-                .args(["-v", "error", "-y", "-i"])
-                .arg(&self.video)
-                .args([
-                    "-f",
-                    "f32le",
-                    "-ar",
-                    &a.rate.to_string(),
-                    "-ac",
-                    &a.channels.len().to_string(),
-                    "-i",
-                ])
-                .arg(&raw)
-                .args([
-                    "-map",
-                    "0:v",
-                    "-map",
-                    "1:a",
-                    "-c:v",
-                    "copy",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "128k",
-                    "-movflags",
-                    "+faststart",
-                    "-shortest",
-                ])
-                .arg(&self.out)
-                .status()
-                .map_err(|e| e.to_string())?;
-            let _ = std::fs::remove_file(&raw);
-            if !st.success() {
-                return Err("ffmpeg mux failed".into());
-            }
+            aac(a, Some(&self.video), &self.out)?;
             audio_codec = "aac".into();
         } else {
             std::fs::rename(&self.video, &self.out).map_err(|e| e.to_string())?;
@@ -426,13 +400,8 @@ impl Backend for Ffmpeg {
     }
     fn encoder(&self, out: &Path, o: &EncodeOpts) -> R<Box<dyn VideoEncoder>> {
         let video = out.with_extension("video.mp4");
-        let intel = intel::on(true)?;
-        let enc = if intel { "h264_qsv" } else if nv(true) { "h264_nvenc" } else { listed().ok_or("this machine's ffmpeg has no H.264 encoder (libx264, h264_mf or h264_videotoolbox)")? };
-        let mut command = cli("ffmpeg", false)?;
-        if intel {
-            command.args(intel::DEVICE);
-        }
-        let child = command
+        let enc = if nv(true) { "h264_nvenc" } else { listed().ok_or("this machine's ffmpeg has no H.264 encoder (libx264, h264_mf or h264_videotoolbox)")? };
+        let child = cli("ffmpeg", false)?
             .args([
                 "-v",
                 "error",
@@ -451,7 +420,7 @@ impl Backend for Ffmpeg {
             .args(video_args(enc, o))
             .args([
                 "-pix_fmt",
-                if intel { "nv12" } else { "yuv420p" },
+                "yuv420p",
                 "-movflags",
                 "+faststart",
             ])
