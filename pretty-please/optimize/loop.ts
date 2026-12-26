@@ -1,7 +1,7 @@
 // The loop's numbers, from run records (the plan's P1): what each render and raea check found, kept one JSON file per
 // entry under a project's .raea/record/ (engine/core/facts/src/record.rs). Offline, a report, never a gate.
 //
-//   bun tools/evals/loop.ts RECORD_DIR... [--json]
+//   bun pretty-please/optimize/loop.ts RECORD_DIR... [--json]
 //
 // For each thing rendered or checked (an entry's `of`), in time order:
 //   first-render pass   its first render had no error finding

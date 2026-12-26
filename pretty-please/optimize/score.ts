@@ -1,22 +1,23 @@
 // One function at one prompt over eval rows, offline: each row's input asked of the function (with a candidate prompt
-// in its own's place, GEPA's: tools/evals/optimize.py), each answer scored by the function's own metric, with feedback
+// in its own's place, GEPA's: pretty-please/optimize/optimize.py), each answer scored by the function's own metric, with feedback
 // a reflection model reads. Never a gate, never in a run. Each call's cost goes to antsy spend as the eval layer's, and
 // no row is asked when the layer's month is at or over its cap (spend.ts: read with raea cloud's flags, --key needed).
 //
-//   bun tools/evals/score.ts FN --key KEY|@FILE [--workspace WS] [--api URL] [--rows ROWS.jsonl] [--split S]
+//   bun pretty-please/optimize/score.ts FN --key KEY|@FILE [--workspace WS] [--api URL] [--rows ROWS.jsonl] [--split S]
 //       [--system CANDIDATE.txt] [--out SCORES.jsonl] [--cap 2] [--jobs 8]
 //
 // ROWS.jsonl holds eval rows ({id, split, input, expect, attach?}, zoo/fns/<fn>/evals.jsonl's shape); without it, the
-// function's own eval set (zoo/fns/<fn>/evals.jsonl, read by apps/app/host/evals/fns.ts rows), --split S of it. A candidate replaces the
+// function's own eval set (zoo/fns/<fn>/evals.jsonl, read by pretty-please/optimize/rows.ts rows), --split S of it. A candidate replaces the
 // function's [system] text only; it's versioned by content hash, `<fn's version>+<sha256 of the text, 8 hex>`. A row's
 // score is 0-1: story.extract's eventsF1 (sdk/story/eval/extract.ts, whose expect is the gold story), else 1 when the
-// answer holds the row's expect (apps/app/host/evals/fns.ts misses) and 0 when it doesn't. Out, one line a row:
+// answer holds the row's expect (pretty-please/optimize/rows.ts misses) and 0 when it doesn't. Out, one line a row:
 // {id, score, feedback, out, version, usd}, then a last line {done, mean, usd}.
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
-import { misses, rows as evalRows } from "../../apps/app/host/evals/fns.ts";
+import { misses, rows as evalRows } from "./rows.ts";
 import { feedbackOne, scoreOne } from "../../sdk/story/eval/extract.ts";
 import { ALL } from "../../zoo/fns.ts";
+import { say } from "../../zoo/prompts.ts";
 import { call, FnError, type Fn } from "../../zoo/providers/fns.ts";
 import { beforeSpending, cloudFlags, logSpend } from "./spend.ts";
 
@@ -41,7 +42,7 @@ export function withSystem<I, O>(fn: Fn<I, O>, system?: string): Fn<I, O> {
 
 export async function score(fnId: string, rows: Row[], o: { system?: string; cap?: number; jobs?: number; out?: string } = {}) {
   const base = (ALL as readonly Fn<J, unknown>[]).find((f) => f.id === fnId);
-  if (!base) throw new Error(`score: ${fnId} isn't one of ${ALL.map((f) => f.id).join(", ")}`);
+  if (!base) throw new Error(say("evals.no_function", { id: fnId, ids: ALL.map((f) => f.id).join(", ") }));
   const fn = withSystem(base, o.system), metric = METRICS[fnId] ?? held, cap = o.cap ?? 2;
   const done: Scored[] = [];
   let spent = 0, capped = false;

@@ -6,7 +6,7 @@
 // never counted. Every entry point reads it before it spends and refuses at or over the cap: judge.ts before each batch,
 // score.ts before its rows, optimize.py (Python) before it starts and between GEPA's steps through this file's command:
 //
-//   bun tools/evals/spend.ts check [--key KEY|@FILE] [--workspace WS] [--api URL]
+//   bun pretty-please/optimize/spend.ts check [--key KEY|@FILE] [--workspace WS] [--api URL]
 //
 // (the month's line on stderr and exit 0 under the cap; the refusal and exit 1 at or over it, or when the month can't
 // be read). Each takes raea cloud's flags as judge.ts always has: cloudFlags.

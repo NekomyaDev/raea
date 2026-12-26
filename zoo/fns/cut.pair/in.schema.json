@@ -11,7 +11,7 @@
   "properties": {
     "rubric": {
       "type": "string",
-      "description": "the rubric: one line per item, `- item: what a yes means` (tools/evals/judge.ts writes it from cut.judge's answer fields, the rubric's one copy)"
+      "description": "the rubric: one line per item, `- item: what a yes means` (pretty-please/optimize/judge.ts writes it from cut.judge's answer fields, the rubric's one copy)"
     },
     "brief": {
       "type": "string",

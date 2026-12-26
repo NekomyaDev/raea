@@ -40,9 +40,9 @@ tasks:
     inputs: ["**/*"]
     outputs: ["target/check/prompts.json"]
   zoo-tests:
-    description: "the typed prompt functions' snapshots and runtimes (zoo/fns), say() and the prose census's sink rules (zoo/prompts), zoo/check.sh catching each kind of model, and the eval layer's arithmetic (tools/evals: agreement with a person's notes and picks, candidate versions, the loop's numbers)"
-    command: "tools/check --gate zoo-tests --tests -- sh -c 'cd zoo && bun test && cd ../tools/evals && bun test'"
-    inputs: ["zoo/**/*", "tools/evals/**/*", "sdk/check/src/**/*"]
+    description: "the typed prompt functions' snapshots and runtimes (zoo/fns), say() and the prose census's sink rules (zoo/prompts), zoo/check.sh catching each kind of model, Pretty Please's rules (pretty-please/test: what a note may teach, and what it never may) and the eval layer's arithmetic (pretty-please/optimize: agreement with a person's notes and picks, candidate versions, the loop's numbers)"
+    command: "tools/check --gate zoo-tests --tests -- sh -c 'cd zoo && bun test && cd ../pretty-please && bun test'"
+    inputs: ["zoo/**/*", "pretty-please/**/*", "sdk/check/src/**/*"]
     outputs: ["target/check/zoo-tests.json"]
     deps: ["sdk-packages"]
   story-tests:

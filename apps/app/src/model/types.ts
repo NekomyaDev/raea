@@ -651,7 +651,7 @@ export interface AskItem extends Base {
   /** a taste proposal: the answer goes to the person's taste, not the brief */
   taste?: TasteProposal
 }
-/** raea's proposed standing rule, from corrections the person made more than once. */
+/** a lesson the person has taught more than once, put to them as a standing rule. */
 export interface TasteProposal {
   line: string
   /** the taste brief it goes in: taste, motion, games, sound or ui */
@@ -661,8 +661,8 @@ export interface TasteProposal {
   /** a check `raea check` measures, when the rule is mechanical: `text-above 62%` */
   check?: string
   ask: string
-  /** the corrections (ids in the host's ledger) it comes from */
-  of: string[]
+  /** the lesson it puts to the person (the host's ~/.raea/taste/lessons.json) */
+  lesson: string
   /** the item whose correction prompted it */
   item: string
 }

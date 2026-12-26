@@ -26,7 +26,7 @@ OUT = pathlib.Path(ARGS[ARGS.index("--out") + 1]) if "--out" in ARGS else pathli
 
 
 def rows():
-    """the function's eval rows, each input's {"$file": path} read from the repo (apps/app/host/evals/fns.ts rows)"""
+    """the function's eval rows, each input's {"$file": path} read from the repo (pretty-please/optimize/rows.ts rows)"""
     read = lambda v: (ROOT / v["$file"]).read_text() if isinstance(v, dict) and "$file" in v else v
     rs = [json.loads(l) for l in (ROOT / "zoo/fns/bench.bevy.write/evals.jsonl").read_text().splitlines() if l.strip()]
     return [{**r, "input": {k: read(v) for k, v in r["input"].items()}} for r in rs]

@@ -20,13 +20,13 @@
 // batch (a rubric or a pair) the layer's month is read (spend.ts: raea cloud's evals share plus that hosted spend, so
 // --key is needed) and a batch at or over the month's cap doesn't start.
 //
-//   bun tools/evals/judge.ts prep VIDEO -o PACK [--brief TEXT|@FILE] [--refs TEXT|@FILE] [--every 1.5]
-//   bun tools/evals/judge.ts rubric PACK... --by codex|antigravity|claude|openrouter [--out ANSWERS.jsonl] [--jobs N]
+//   bun pretty-please/optimize/judge.ts prep VIDEO -o PACK [--brief TEXT|@FILE] [--refs TEXT|@FILE] [--every 1.5]
+//   bun pretty-please/optimize/judge.ts rubric PACK... --by codex|antigravity|claude|openrouter [--out ANSWERS.jsonl] [--jobs N]
 //     (a pack the judge has answered in ANSWERS.jsonl already is skipped, so a stopped run resumes)
-//   bun tools/evals/judge.ts pair PACK_A PACK_B --by JUDGE [--out ANSWERS.jsonl]
-//   bun tools/evals/judge.ts agree EXPECTED.json|PICKS.jsonl ANSWERS.jsonl
-//   bun tools/evals/judge.ts reflect --prompt FILE [--by claude|codex|antigravity]  (GEPA's reflection)
-//   bun tools/evals/judge.ts post ANSWERS.jsonl --project ID --workspace WS --key @FILE [--run RESPONSE] [--api URL]
+//   bun pretty-please/optimize/judge.ts pair PACK_A PACK_B --by JUDGE [--out ANSWERS.jsonl]
+//   bun pretty-please/optimize/judge.ts agree EXPECTED.json|PICKS.jsonl ANSWERS.jsonl
+//   bun pretty-please/optimize/judge.ts reflect --prompt FILE [--by claude|codex|antigravity]  (GEPA's reflection)
+//   bun pretty-please/optimize/judge.ts post ANSWERS.jsonl --project ID --workspace WS --key @FILE [--run RESPONSE] [--api URL]
 //     (each pack's answers kept on the project's run in raea cloud, shown beside the notes on it, read-only there: the
 //      pack's video named as the run's piece; --key @FILE reads a staff or workspace key from a file, or from
 //      <(security find-generic-password -s raea-cloud-prod-staff-key -w))

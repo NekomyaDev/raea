@@ -115,7 +115,7 @@ export function scoreOne(goldAnswer: string, pred: J | null): Record<string, num
   return { valid, holds, beats: g.tellings.main.length === (pred.tellings?.main?.length ?? 0) ? 1 : 0, eventsF1: f1(tp, pe.length - tp, ge.length - tp), arc: gs.length ? gs.filter((x: number, k: number) => ps[k] === x).length / gs.length : 0 };
 }
 
-/** What a reader of one answer needs to improve it (GEPA's reflection reads it, tools/evals/score.ts): why it doesn't
+/** What a reader of one answer needs to improve it (GEPA's reflection reads it, pretty-please/optimize/score.ts): why it doesn't
  *  read back, what checkStory finds, a beat count that's off, and the script's events it missed or made up. */
 export function feedbackOne(goldAnswer: string, pred: J | null): string[] {
   if (!pred) return ["the answer isn't a JSON object"];

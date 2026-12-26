@@ -1,7 +1,7 @@
 // A rules file: a taste module raea reads (core/brief taste.rs: a title and sections of rules, each in words and maybe
 // with a check `raea check` measures), and after it what the app keeps about each rule that raea's schema has
 // no field for: when it applies (the "if this" of "if this, then this"), what else checks it (a script in the project),
-// who wrote it, why, and the corrections it came from. raea evaluates only a spec's
+// who wrote it, why, and the notes it came from. raea evaluates only a spec's
 // default export, so this second export never stops `raea context`, `raea spec` or `raea check` reading the
 // file (the schema refuses fields it doesn't know), while an agent still reads it: `raea context` prints a taste file
 // as written. Pure: tested in rules-file.test.ts.
@@ -21,7 +21,7 @@ export interface RuleAbout {
   why?: string
   /** an agent's rule the person has kept (until then it waits for them in the file) */
   kept?: boolean
-  /** the corrections (~/.raea/taste/corrections.jsonl) it was made from */
+  /** the notes (~/.raea/taste/notes.jsonl) it was learned from */
   from?: string[]
   /** the day it was added, YYYY-MM-DD */
   added?: string

@@ -59,7 +59,7 @@ A source file is read for its facts once, at the index. Every later layer reads 
 
 Each render's and check's entry in a project's record (`.raea/record`, `engine/core/facts` record.rs) names the layer
 it came from as its `step` when whoever ran it says (RAEA_STEP): raea cloud's harness says `cut` for the agent's own
-renders and checks and `check` for the check at a stop, so a finding is blamed on its step (tools/evals `loop.ts`).
+renders and checks and `check` for the check at a stop, so a finding is blamed on its step (pretty-please/optimize `loop.ts`).
 
 What only a render has, and so stays a render measure: loudness and true peak of the mix, freezes, flashing,
 blotching, black frames, the keys pass.
@@ -86,11 +86,19 @@ Each top folder holds one kind of thing. `tools/layers.sh` fails a project whose
 | `integrations/` | `<name>/`: one outside tool or engine's whole connection (Rust, TypeScript, skill, spec), one copy each | a second copy of an integration anywhere |
 | `skills/` | every skill and craft guide agents read, one copy each | a second copy of a guide |
 | `zoo/` | every model and how it runs: the registry, the hosted vendors' clients, the Modal apps, and `local/`, what raea installs on first use and runs on this machine | a vendor host, key variable or model id written elsewhere (`zoo/check.sh --code`) |
+| `pretty-please/` | how raea learns: notes, lessons, the prompts built from them and the runs that prove them (`README.md` is the spec), and `optimize/`, GEPA and the evals | storage, a person's notes or lessons (this repo is public), a prompt (those are in `zoo/`) |
 | `docs/` | specs, the manual, and `system/` (this map, facts, glossary, the broken register); a spec of one app sits beside it in its `docs/` (`apps/app/docs`, `apps/dashboard/docs`), one of an integration in its `specs/` | code |
 | `tools/` | the repo's gates, scripts and benches, for developing raea | what a release ships or runs (B111: `ensure.sh` still does) |
 | `vendor/` | copies of third-party crates (`vendor.toml` says why each is here and what drops it), each with its licence | raea's own code |
 | `examples/` | small projects that show one feature each | anything raea itself imports (B112: the app host still does) |
 | `LICENSES/` | written by `tools/licenses.sh`, never by hand: the licence files of the crates.io crates the plugin catalog builds in, which the release ships; vendor/ keeps its own | a licence of raea's own |
+
+### How raea learns
+
+Pretty Please (`pretty-please/README.md`) owns it, and its four words are the only ones for it: a **note** on a **run**
+teaches a **lesson**, which changes a **prompt**. The library is pure; raea-platform's `harness/lessons.ts` keeps a
+workspace's lessons in its private storage and builds what a run reads from them, and `apps/app/host/taste.ts` does the same on this machine.
+Nothing else learns: a rule a person writes themselves is a setting, and a fix to raea is a row in `broken.tsv`.
 
 ### Spaces and identities
 

@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { request, schemaErrors } from "../../../zoo/providers/fns.ts"
-import { gameReviseFn, noteAnswerFn, noteClassifyFn, pieceReviseFn, tasteProposeFn, type TasteProposeOut } from "../../../zoo/fns.ts"
-import { APP_FNS, misses, rows } from "./evals/fns.ts"
+import { gameReviseFn, noteAnswerFn, noteClassifyFn, noteLearnFn, pieceReviseFn } from "../../../zoo/fns.ts"
+import { APP_FNS, misses, rows } from "../../../pretty-please/optimize/rows.ts"
 import { keys } from "./keys.ts"
 import { reviseInput } from "./make.ts"
 import { ask, NoModelKey } from "./model.ts"
 import { answerInput, classifyInput } from "./notes.ts"
 import { gameInput, PLAY_RULES } from "./revise-play.ts"
-import { type Correction, FORMS, proposalOf, proposeInput } from "./taste.ts"
+import { hear } from "../../../pretty-please/lesson.ts"
+import { NOWHERE, type Note } from "../../../pretty-please/note.ts"
+import { type Correction, FORMS, learnInput, proposalOf, validCheck } from "./taste.ts"
 
 // The app's model calls are zoo functions (zoo/fns/<id>/) asked on the person's OpenRouter key. Nothing here asks a
 // model: fetch is stubbed where a call is made at all.
@@ -55,15 +57,19 @@ describe("each caller and its function agree", () => {
     expect(request(noteAnswerFn, input)).toBeTruthy()
   })
 
-  it("taste.propose: the forms and files it can answer are the ones the loop keeps", () => {
-    const c = (id: string, said: string): Correction => ({ id, when: "2026-10-24T10:00:00Z", project: "p", item: "i", kind: "watch", by: "note", said, settled: undefined })
-    const open = [c("c-1", "move the caption up"), c("c-2", "the caption is too low")]
-    expect(request(tasteProposeFn, proposeInput(open, { motion: ["Always"] }))).toBeTruthy()
-    expect(proposeInput(open, {}).forms).toBe(FORMS)
-    const out: TasteProposeOut = { repeats: true, of: ["c-1", "gone"], line: " Captions sit high. ", file: "ui", section: "Always", check: "text-above 62%", ask: "Twice now. Keep it?" }
-    expect(schemaErrors(out, tasteProposeFn.outSchema)).toEqual([])
-    expect(proposalOf(out, open, open[1])).toEqual({ line: "Captions sit high.", file: "motion", section: "Always", check: "text-above 62%", ask: "Twice now. Keep it?", of: ["c-1", "c-2"] })
-    expect(proposalOf({ ...out, repeats: false }, open, open[1])).toBeUndefined()
+  it("note.learn: a correction goes in with the places and forms the app keeps, and twice is worth asking", () => {
+    const c = (said: string): Correction => ({ project: "p", item: "i", kind: "watch", by: "note", said })
+    const input = learnInput(c("move the caption up"), [], { motion: ["Camera"] })
+    expect(request(noteLearnFn, input)).toBeTruthy()
+    expect(input.steps.split("\n")).toContain("motion / Camera")
+    for (const form of Object.keys(FORMS)) expect(input.checks).toContain(form)
+    const item = { quote: "move the caption up", why: "", lasts: "always", same: "", against: "", says: "Captions sit high.", words: "Keep captions high.", shared: "", step: "ui / Camera", fix: "check", check: "text-above 62%", target: "", touches: "nothing" } as const
+    expect(schemaErrors({ items: [item] }, noteLearnFn.outSchema)).toEqual([])
+    const note = (id: string, project: string): Note => ({ id, text: "x", by: { kind: "person", name: "you" }, at: 1, kind: "edit", place: NOWHERE, cuts: [], test: null, project, run: null, workspace: "desktop", client: null, workflow: null })
+    const [once] = hear(note("n1", "p"), [item], [], { read: [], id: () => "ls-1", checks: validCheck })
+    expect(proposalOf(once, "watch")).toBeUndefined()
+    const [twice] = hear(note("n2", "q"), [{ ...item, same: "ls-1" }], [once], { read: [], id: () => "ls-2", checks: validCheck })
+    expect(proposalOf(twice, "watch")).toEqual({ lesson: "ls-1", line: "Captions sit high.", file: "motion", section: "Camera", check: "text-above 62%", ask: "You've asked for this 2 times across 2 projects: “Captions sit high”. Should it hold for all your work?" })
   })
 
   it("piece.revise: an issue goes in with only the fields the critique set", () => {
@@ -81,11 +87,11 @@ describe("each caller and its function agree", () => {
 })
 
 describe("the eval sets", () => {
-  it("every function has 5 to 20 rows, each input its schema's, split three ways", () => {
+  it("every function has 5 to 60 rows, each input its schema's, split three ways", () => {
     for (const fn of APP_FNS) {
       const all = rows(fn.id)
       expect(all.length, fn.id).toBeGreaterThanOrEqual(5)
-      expect(all.length, fn.id).toBeLessThanOrEqual(20)
+      expect(all.length, fn.id).toBeLessThanOrEqual(60)
       expect(new Set(all.map((r) => r.id)).size, fn.id).toBe(all.length)
       expect(new Set(all.map((r) => r.split)), fn.id).toEqual(new Set(["train", "val", "test"]))
       for (const r of all) expect(() => request(fn, r.input), `${fn.id} ${r.id}`).not.toThrow()

@@ -20,6 +20,7 @@ projects:
     - "tools/**/moon.yml"
     - "examples/**/moon.yml"
     - "zoo/**/moon.yml"
+    - "pretty-please/**/moon.yml"
     - "integrations/**/moon.yml"
   sources:
     repo: "."

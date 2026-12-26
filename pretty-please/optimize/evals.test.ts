@@ -1,4 +1,4 @@
-// tools/evals' own arithmetic: the judges' reading of a cut and their agreement with a person, a candidate prompt's
+// pretty-please/optimize' own arithmetic: the judges' reading of a cut and their agreement with a person, a candidate prompt's
 // version, the loop's numbers from a run record, and the asks a stubbed raea cloud answers. No model is asked here.
 import { expect, test } from "bun:test";
 import { storyExtractFn } from "../../zoo/fns.ts";
@@ -158,10 +158,10 @@ test("every entry point refuses before it spends at or over the month's cap: spe
     const p = Bun.spawn(["sh", "-c", 'PATH="$0:$PATH" exec "$@"', dir, ...cmd, ...flags], { cwd: path.join(import.meta.dir, "../.."), stdout: "pipe", stderr: "pipe" });
     return { code: await p.exited, out: await new Response(p.stdout).text(), err: await new Response(p.stderr).text() };
   };
-  const check = ["bun", "tools/evals/spend.ts", "check"], score = ["bun", "tools/evals/score.ts", "story.extract", "--rows", `${dir}/rows.jsonl`];
-  const reflect = ["bun", "tools/evals/judge.ts", "reflect", "--prompt", `${dir}/prompt.txt`];
+  const check = ["bun", "pretty-please/optimize/spend.ts", "check"], score = ["bun", "pretty-please/optimize/score.ts", "story.extract", "--rows", `${dir}/rows.jsonl`];
+  const reflect = ["bun", "pretty-please/optimize/judge.ts", "reflect", "--prompt", `${dir}/prompt.txt`];
   // optimize.py's reflect(), as gepa calls it: judge.ts reflect, given the key on stdin and raea cloud's flags (its argv's)
-  const py = ["python3", "-I", "-c", `import sys; sys.path.insert(0, "tools/evals"); import optimize as o; o.KEY = "k"; o.CLOUD = ["--key", "@/dev/stdin", *sys.argv[3:]]
+  const py = ["python3", "-I", "-c", `import sys; sys.path.insert(0, "pretty-please/optimize"); import optimize as o; o.KEY = "k"; o.CLOUD = ["--key", "@/dev/stdin", *sys.argv[3:]]
 print(o.reflect([{"role": "user", "content": "Write a better instruction."}]), end="")`];
   try {
     expect(await run(...check)).toEqual({ code: 0, out: "", err: expect.stringContaining("evals 2026-12: $115.50 of the $120 cap") });
@@ -173,7 +173,7 @@ print(o.reflect([{"role": "user", "content": "Write a better instruction."}]), e
       ["openai", JUDGES.codex.model, "xhigh", "evals reflect", say("evals.reflect_system"), "Write a better instruction."]]);
     expect(await run(...reflect, "--by", "openrouter")).toMatchObject({ code: 1, err: expect.stringContaining("one of codex, antigravity, claude") });
     usd = MONTH_CAP_USD - 15.5;
-    for (const cmd of [check, score, reflect, ["python3", "-I", "tools/evals/optimize.py", "compare", "story.extract", "--rows", dir, "--run-dir", `${dir}/out`]])
+    for (const cmd of [check, score, reflect, ["python3", "-I", "pretty-please/optimize/optimize.py", "compare", "story.extract", "--rows", dir, "--run-dir", `${dir}/out`]])
       expect(await run(...cmd)).toEqual({ code: 1, out: "", err: expect.stringMatching(/\$120\.00 of the \$120 cap.*No batch starts/) });
     expect([new Set(seen), asked.length]).toEqual([new Set(["GET /v1/settings/models Bearer k ws"]), 3]);
   } finally {

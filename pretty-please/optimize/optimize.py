@@ -1,14 +1,14 @@
 """GEPA, the optimizer, over one zoo function's [system] prompt, offline (plan: "Prompt functions and evals"). Never in
-a run, never a gate. The task model is the function's own production model (its zoo/fns.tsv row): tools/evals/score.ts
+a run, never a gate. The task model is the function's own production model (its zoo/fns.tsv row): pretty-please/optimize/score.ts
 asks it and scores each answer by the function's metric, with feedback (Python never renders a prompt). The reflection
-model writes the candidate prompts: a workspace's own sign-in asked through raea cloud, `bun tools/evals/judge.ts reflect`
+model writes the candidate prompts: a workspace's own sign-in asked through raea cloud, `bun pretty-please/optimize/judge.ts reflect`
 (--by claude, the default, or codex or antigravity; raea cloud keeps its use as the evals' under "evals reflect"). Nothing
-is asked at or over the eval layer's month cap: `bun tools/evals/spend.ts check` runs before the first score and
+is asked at or over the eval layer's month cap: `bun pretty-please/optimize/spend.ts check` runs before the first score and
 each GEPA step (score.ts checks again), with judge.ts's raea cloud flags, the key read once and passed on stdin.
 
-    uv run --with gepa==0.1.4 python tools/evals/optimize.py optimize FN --rows DIR --run-dir OUT --key KEY|@FILE
+    uv run --with gepa==0.1.4 python pretty-please/optimize/optimize.py optimize FN --rows DIR --run-dir OUT --key KEY|@FILE
         [--by claude] [--train 60] [--val 30] [--calls 400] [--cap 15]
-    uv run --with gepa==0.1.4 python tools/evals/optimize.py compare FN --rows DIR --run-dir OUT --key KEY|@FILE
+    uv run --with gepa==0.1.4 python pretty-please/optimize/optimize.py compare FN --rows DIR --run-dir OUT --key KEY|@FILE
         [--test 100] [--cap 10]
 
 DIR holds train.jsonl, val.jsonl and test.jsonl: eval rows ({id, family, input, expect}, zoo/fns/<fn>/evals.jsonl's shape), or
@@ -54,7 +54,7 @@ def rows(path):
 
 def under_cap():
     """spend.ts check: False at or over the month's cap, or when the month can't be read (it says which)."""
-    return subprocess.run(["bun", str(ROOT / "tools/evals/spend.ts"), "check", *CLOUD], input=KEY, text=True, timeout=120).returncode == 0
+    return subprocess.run(["bun", str(ROOT / "pretty-please/optimize/spend.ts"), "check", *CLOUD], input=KEY, text=True, timeout=120).returncode == 0
 
 
 class Spend:
@@ -72,7 +72,7 @@ def score(fn, batch, system=None, cap=5.0):
     started = time.monotonic()
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in batch))
-        cmd = ["bun", str(ROOT / "tools/evals/score.ts"), fn, "--rows", f"{d}/rows.jsonl", "--out", f"{d}/out.jsonl", "--cap", str(cap), *CLOUD]
+        cmd = ["bun", str(ROOT / "pretty-please/optimize/score.ts"), fn, "--rows", f"{d}/rows.jsonl", "--out", f"{d}/out.jsonl", "--cap", str(cap), *CLOUD]
         if system is not None:
             (Path(d) / "system.txt").write_text(system)
             cmd += ["--system", f"{d}/system.txt"]
@@ -97,7 +97,7 @@ def reflect(prompt):
     text = prompt if isinstance(prompt, str) else "\n\n".join(str(m.get("content", "")) for m in prompt)
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "prompt.txt").write_text(text)
-        p = subprocess.run(["bun", str(ROOT / "tools/evals/judge.ts"), "reflect", "--prompt", f"{d}/prompt.txt", "--by", arg("--by", "claude"), *CLOUD],
+        p = subprocess.run(["bun", str(ROOT / "pretty-please/optimize/judge.ts"), "reflect", "--prompt", f"{d}/prompt.txt", "--by", arg("--by", "claude"), *CLOUD],
                            input=KEY, capture_output=True, text=True, timeout=BUDGET_S + 120)
         if p.returncode != 0:
             raise RuntimeError(f"judge.ts reflect: {(p.stderr or p.stdout).strip().splitlines()[-1:]}")

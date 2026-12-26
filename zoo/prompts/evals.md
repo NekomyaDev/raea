@@ -1,4 +1,4 @@
-owner: tools/evals (spend.ts: the eval layer's month and its cap, read before any of its entry points spends; GEPA's reflection model's question); reader: an agent or person running the eval layer (rubric, pair, score, GEPA)
+owner: pretty-please/optimize (spend.ts: the eval layer's month and its cap, read before any of its entry points spends; GEPA's reflection model's question); reader: an agent or person running the eval layer (rubric, pair, score, GEPA)
 
 ## month
 evals {{month}}: {{usd}} of the ${{cap}} cap (raea cloud's subscription share {{cloud_usd}} over {{calls}} answers, hosted API {{hosted_usd}}); at API prices the cloud's answers would be {{api_usd}}
@@ -23,3 +23,6 @@ Each observation needs its source and a time range within the cut.
 
 ## mismatched_pair
 Use the same brief, references and evidence mode for both cuts.
+
+## no_function
+{{id}} isn't one of {{ids}}

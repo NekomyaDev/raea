@@ -1,7 +1,7 @@
-# tools/evals: the eval layer
+# pretty-please/optimize: the slow loop
 
-Offline, a function is tuned and its work scored here (never in a run, never a gate in `raea check`): `score.ts` asks a
-function over eval rows, optionally with a candidate `[system]` text in its own's place (versioned `<version>+<hash of
+Offline, a function is tuned and its work scored here (never in a run, never a gate in `raea check`): `rows.ts` reads and
+holds a function's eval rows; `score.ts` asks a function over them, optionally with a candidate `[system]` text in its own's place (versioned `<version>+<hash of
 the text>`), and scores each answer by the function's own metric with feedback; `optimize.py` is GEPA over those scores,
 its reflection model one of the zoo key `raea/evals`'s subscriptions (`judge.ts reflect`, Claude by default) and its task model the function's own row, adopting a
 candidate only when it beats the live prompt on held-out rows beyond noise; `judge.ts` holds the judges, an id of the

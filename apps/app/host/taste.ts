@@ -1,49 +1,47 @@
-// The taste loop on the feed's host: every correction the person makes, by note or by hand, is
-// kept in ~/.raea/taste/corrections.jsonl. After each one the zoo's taste.propose (model.ts) reads the open ones and says whether the
-// newest repeats an earlier correction; if it does, it proposes one standing rule. Accepted, the rule joins a section of the
-// person's taste (~/.raea/taste/<file>.ts, `export default taste({...})` from "raea/brief") and, where it's mechanical,
-// carries a check that `raea check` measures.
+// What the raea app learns from the person, by Pretty Please (pretty-please/README.md): every correction, a note or a hand
+// edit, is a note kept in ~/.raea/taste/notes.jsonl, and what each teaches joins a lesson in ~/.raea/taste/lessons.json.
+// This machine has no old briefs to rerun, so a lesson said twice is put to the person instead: accepted, it goes live as
+// a rule in a section of their taste (~/.raea/taste/<file>.ts, `export default taste({...})` from "raea/brief"), with a
+// check `raea check` measures when one fits; declined, it is dropped.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
-import { tasteProposeFn, type TasteProposeIn, type TasteProposeOut } from "../../../zoo/fns.ts"
+import { hear, make, type Lesson } from "../../../pretty-please/lesson.ts"
+import { NOWHERE, type Note } from "../../../pretty-please/note.ts"
+import { noteLearnFn, type NoteLearnIn } from "../../../zoo/fns.ts"
 import { ask, run } from "./model.ts"
 import { aboutOf, headerOf, rulesModule } from "./rules-file.ts"
 
 export const TASTE = () => process.env.RAEA_TASTE ?? path.join(homedir(), ".raea/taste")
-const LEDGER = () => path.join(TASTE(), "corrections.jsonl")
+const NOTES = () => path.join(TASTE(), "notes.jsonl")
+const LESSONS = () => path.join(TASTE(), "lessons.json")
 
+/** A correction as the app sends it: what the person said, or what their hand edit did in words, and what it was on. */
 export interface Correction {
-  id: string
-  when: string
   project: string
-  /** the item it was made on */
   item: string
   /** what kind of work the item is (watch, play, board…) */
   kind: string
   by: "note" | "edit"
-  /** the person's words, or what the hand edit did, in words */
   said: string
   /** the craft move the note was read as */
   verb?: string
   part?: string
-  /** set once a proposal took it in: accepted or declined, it doesn't count again */
-  settled?: "accepted" | "declined"
 }
 
 export interface Proposal {
-  /** the taste line, written as a standing rule in the person's terms */
+  /** the lesson it puts to the person */
+  lesson: string
+  /** the taste line, a standing rule in plain words */
   line: string
   /** which taste file: taste (everything), motion, games, sound or ui */
   file: string
-  /** the `## Section` it goes under: one the file already has (Camera, Picture…), or Always / Never */
+  /** the `## Section` it goes under: one the file already has (Camera, Picture…), or Always */
   section: string
   /** a mechanical check, when the rule is one: a form `raea check` measures and its value */
   check?: string
   /** raea's question to the person */
   ask: string
-  /** the corrections it comes from */
-  of: string[]
 }
 
 /** The forms a taste check can take, as `raea check` measures them (raea apps/direction systems.rs). */
@@ -66,16 +64,64 @@ export function fileFor(said: string | undefined, kind: string): string {
   return KIND_FILE[kind] ?? (FILES.includes(said ?? "") ? said! : "taste")
 }
 
-export function ledger(): Correction[] {
-  if (!existsSync(LEDGER())) return []
-  return readFileSync(LEDGER(), "utf8")
-    .split("\n")
-    .filter((l) => l.trim())
-    .map((l) => JSON.parse(l) as Correction)
+const readJson = <T,>(file: string, none: T): T => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : none)
+export const lessons = (): Lesson[] => readJson<Lesson[] | null>(LESSONS(), null) ?? carried()
+/** What an older app kept here (corrections.jsonl), each correction nobody had answered as a lesson heard once, so the
+ *  next one like it is still the second time. The old file is left as it is. */
+function carried(): Lesson[] {
+  const file = path.join(TASTE(), "corrections.jsonl")
+  if (!existsSync(file)) return []
+  type Old = { id: string; when: string; project: string; kind: string; said: string; settled?: string }
+  return readFileSync(file, "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as Old).filter((c) => !c.settled).flatMap((c) => {
+    const at = Date.parse(c.when)
+    const note: Note = { id: c.id, text: c.said, by: { kind: "person", name: "you" }, at, kind: "edit", place: NOWHERE, cuts: [], test: null, project: c.project, run: null, workspace: "desktop", client: null, workflow: null }
+    return hear(note, [{ quote: c.said, why: "", lasts: "unclear", same: "", against: "", says: c.said, words: c.said, shared: "", step: `${fileFor(undefined, c.kind)} / Always`, fix: "words", check: "", target: "", touches: "nothing" }], [], { read: [], id: () => `ls-${c.id}` })
+  })
+}
+const save = (ls: Lesson[]) => writeFileSync(LESSONS(), JSON.stringify(ls, null, 2) + "\n")
+/** `all` with `some` in place of the ones they are newer versions of */
+const merged = (all: Lesson[], some: Lesson[]) => [...all.filter((l) => !some.some((s) => s.id === l.id)), ...some]
+
+/** The places a lesson can go, as note.learn names them: "motion / Camera", each file's sections and Always. */
+const places = (sections: Record<string, string[]>) => FILES.flatMap((f) => [...new Set([...(sections[f] ?? []), "Always"])].map((s) => `${f} / ${s}`))
+
+/** What note.learn reads of a correction. */
+export function learnInput(c: Correction, had: Lesson[], sections: Record<string, string[]>): NoteLearnIn {
+  return {
+    note: c.said,
+    by: "a person",
+    place: `${c.by === "edit" ? "a hand edit" : "a note"} on ${c.item} (${c.kind})${c.part ? `, its ${c.part}` : ""}${c.verb ? `, asking to ${c.verb}` : ""}`,
+    steps: places(sections).join("\n"),
+    run: "(not recorded)",
+    client: "raea's own work (no client)",
+    lessons: had.filter((l) => l.status !== "dropped").map((l) => `${l.id} [${l.where.step}] ${l.says}`).join("\n") || "(none)",
+    checks: Object.entries(FORMS).map(([form, says]) => `${form} ${says}`).join("\n"),
+    functions: "(none)",
+  }
 }
 
-function save(all: Correction[]) {
-  writeFileSync(LEDGER(), all.map((c) => JSON.stringify(c)).join("\n") + "\n")
+/** A lesson said twice that nobody has answered yet, as a question to the person. */
+export function proposalOf(l: Lesson, kind: string): Proposal | undefined {
+  const times = new Set(l.why.map((w) => w.note)).size
+  if (l.status !== "heard" || times < 2) return undefined
+  const [file, section] = l.where.step.split(" / ")
+  const on = [...new Set(l.why.map((w) => w.project))]
+  return { lesson: l.id, line: l.says, file: fileFor(file, kind), section: section || "Always", ...(l.check ? { check: l.check } : {}), ask: `You've asked for this ${times} times${on.length > 1 ? ` across ${on.length} projects` : ""}: “${l.says.replace(/\.$/, "")}”. Should it hold for all your work?` }
+}
+
+/** Keeps a correction as a note, reads what it teaches, and says when that is worth asking about. */
+export async function record(c: Correction): Promise<{ note: Note; proposal?: Proposal }> {
+  mkdirSync(TASTE(), { recursive: true })
+  const at = Date.now()
+  const note: Note = { id: `note-${at.toString(36)}`, text: c.said, by: { kind: "person", name: "you" }, at, kind: "edit", place: { ...NOWHERE, file: c.item }, cuts: [], test: null, project: c.project, run: null, workspace: "desktop", client: null, workflow: null }
+  appendFileSync(NOTES(), JSON.stringify(note) + "\n")
+  const { out } = await ask(noteLearnFn, learnInput(c, lessons(), await sections()), { what: "Learning from your notes" })
+  // read again: another correction may have been learned from while this one was read
+  const had = lessons()
+  let n = 0
+  const heard = hear(note, out.items, had, { read: [], id: () => `ls-${at.toString(36)}${n++ || ""}`, checks: validCheck })
+  save(merged(had, heard))
+  return { note, proposal: heard.map((l) => proposalOf(l, c.kind)).find((p) => p) }
 }
 
 /** A check as the model wrote it, kept only when it's a form raea measures with a number: `text-above 62%`. */
@@ -83,42 +129,6 @@ export function validCheck(check: unknown): string | undefined {
   if (typeof check !== "string") return undefined
   const m = check.trim().match(/^([a-z-]+)\s+(-?\d+(?:\.\d+)?)\s*(%|s|px|lufs)?$/i)
   return m && m[1].toLowerCase() in FORMS ? `${m[1].toLowerCase()} ${m[2]}${m[3] ? (m[3] === "%" ? "%" : ` ${m[3]}`) : ""}` : undefined
-}
-
-/** What taste.propose reads: the forms a check can take, each taste file's sections and the open corrections, oldest
- *  first. */
-export function proposeInput(open: Correction[], sections: Record<string, string[]>): TasteProposeIn {
-  const corrections = open.map(({ id, when, project, kind, item, by, said, verb, part }) => ({ id, when: when.slice(0, 10), project, kind, item, by, said, ...(verb ? { verb } : {}), ...(part ? { part } : {}) }))
-  return { forms: FORMS, sections, corrections }
-}
-
-/** taste.propose's answer as a proposal for the newest correction, or none: it must repeat at least one open correction,
- *  and its file, section and check are held to what raea keeps. */
-export function proposalOf(out: TasteProposeOut, open: Correction[], newest: Correction): Proposal | undefined {
-  if (!out.repeats || !out.line.trim() || !out.ask.trim()) return undefined
-  const ids = new Set(open.map((x) => x.id))
-  const of = out.of.filter((id) => ids.has(id))
-  if (!of.includes(newest.id)) of.push(newest.id)
-  if (of.length < 2) return undefined
-  return {
-    line: out.line.trim(),
-    file: fileFor(out.file, newest.kind),
-    section: /^[\w ,&'-]{2,40}$/.test(out.section.trim()) ? out.section.trim() : "Always",
-    check: validCheck(out.check),
-    ask: out.ask.trim(),
-    of,
-  }
-}
-
-/** Records a correction and asks taste.propose whether it repeats an earlier one. */
-export async function record(c: Omit<Correction, "id" | "when">): Promise<{ correction: Correction; proposal?: Proposal }> {
-  mkdirSync(TASTE(), { recursive: true })
-  const correction: Correction = { ...c, id: `c-${Date.now().toString(36)}`, when: new Date().toISOString() }
-  appendFileSync(LEDGER(), JSON.stringify(correction) + "\n")
-  const open = ledger().filter((x) => !x.settled)
-  if (open.length < 2) return { correction }
-  const { out } = await ask(tasteProposeFn, proposeInput(open, await sections()), { what: "The taste loop" })
-  return { correction, proposal: proposalOf(out, open, correction) }
 }
 
 /** A taste file as raea reads it (core/brief taste.rs). */
@@ -157,22 +167,18 @@ export function checkOf(check: string | undefined): { form: string; value: numbe
   return m ? { form: m[1], value: Number(m[2]) } : undefined
 }
 
-/** Corrections settled by id: accepted into a rule or declined, so they don't count again. */
-export function settleIds(ids: string[], how: "accepted" | "declined" | undefined) {
-  save(ledger().map((c) => (ids.includes(c.id) ? { ...c, settled: how } : c)))
-}
-
-/** The person's answer: accepted (in raea's words or their own) writes the rule and its check, with the
- *  corrections it came from (what the file keeps `about` it, rules-file.ts); declined settles the corrections so they don't propose again. Returns the file
- *  written, when one was. */
+/** The person's answer: accepted (in raea's words or their own), the lesson goes live as a rule with its check and the
+ *  notes it came from (what the file keeps `about` it, rules-file.ts); declined, it is dropped. Returns the file written,
+ *  when one was. */
 export async function settle(p: Proposal, accept: boolean, line = p.line, read = readTaste): Promise<{ file?: string; check?: string }> {
-  settleIds(p.of, accept ? "accepted" : "declined")
+  const all = lessons(), at = Date.now(), l = all.find((x) => x.id === p.lesson)
+  if (l) save(merged(all, [make({ ...l, says: line, words: line }, accept ? { do: "live", why: "you said it should hold for all your work" } : { do: "drop", why: "you said it isn't a standing rule" }, at)]))
   if (!accept) return {}
   const file = tasteFile(p.file)
   const check = validCheck(p.check)
   const now = (await read(file)) ?? { title: `Taste: ${p.file}`, sections: [] }
   const src = existsSync(file) ? readFileSync(file, "utf8") : ""
-  const about = { ...aboutOf(src), [line]: { from: p.of, added: new Date().toISOString().slice(0, 10), kept: true } }
+  const about = { ...aboutOf(src), [line]: { from: l?.why.map((w) => w.note) ?? [], added: new Date(at).toISOString().slice(0, 10), kept: true } }
   writeFileSync(file, rulesModule(addRule(now, p.section, { text: line, check: checkOf(check) }), about, headerOf(src)))
   console.log(`[taste] ${path.basename(file)}: ${line}${check ? ` (check: ${check})` : ""}`)
   return { file, check }

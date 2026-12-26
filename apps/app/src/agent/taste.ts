@@ -1,6 +1,6 @@
-// The taste loop: every correction the person makes, a note on an agent's work or a hand
-// edit on the strip, goes to the feed's host, where its model reads it against the earlier ones. When the same kind of
-// correction comes twice, raea posts an ask card proposing a standing rule; accepting it adds the line to the
+// What the person teaches (pretty-please/README.md): every correction they make, a note on an agent's work or a hand
+// edit on the strip, goes to the feed's host, where it joins the lesson it repeats or starts one. When a lesson has been
+// said twice, raea posts an ask card proposing it as a standing rule; accepting it adds the line to the
 // person's taste brief and, where the rule is mechanical, a check `raea check` holds every export to.
 import type { CritiqueDeps } from "@/agent/critique"
 import type { HandEdit } from "@/agent/edit"
@@ -89,7 +89,7 @@ export async function correct(d: TasteDeps, item: Item, c: { by: "note" | "edit"
 }
 
 /** The person's answer to a proposal: the line as proposed or in their own words is written; "not a rule" lets the
- *  corrections go. */
+ *  lesson go. */
 export async function answerTaste(d: TasteDeps, ask: AskItem, answer: string) {
   const p = ask.taste!
   const accept = answer.trim() !== NOT_A_RULE

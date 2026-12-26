@@ -60,7 +60,7 @@ function compareHtml(n) {
   return `<table class="wfn-cmp"><thead><tr><th>Saved brief</th><th>Live</th><th>Draft (replay)</th></tr></thead><tbody>${rows}${n.totals ? `<tr class="wfn-tot"><th>All</th>${totalCell(n.totals.live)}${totalCell(n.totals.draft)}</tr>` : ""}</tbody></table>`
 }
 
-// an offline eval's scores of the run's pieces (posted from raea's tools/evals), read-only: each piece, the answer of
+// an offline eval's scores of the run's pieces (posted from raea's pretty-please/optimize), read-only: each piece, the answer of
 // each model the eval asked to each rubric item (dead_air is raea check's), and the one change it would make
 const ANSWER = { yes: "wfn-yes", no: "wfn-no", "n/a": "wfn-na" }
 function scoresHtml(n) {

@@ -1,4 +1,4 @@
-// The raea app's own model calls: a note read as its move and answered (notes.ts), the taste loop (taste.ts) and a
+// The raea app's own model calls: a note read as its move and answered (notes.ts), what a correction teaches (taste.ts) and a
 // version revised from its critique (make.ts, revise-play.ts, write.ts). Each is a typed zoo prompt function
 // (zoo/fns/<id>/, zoo/README.md "Prompt functions") on a Claude model, asked on OpenRouter with the person's own key
 // from Your AI (keys.ts). Without that key the feature is off and says so: no other provider stands in.
