@@ -35,7 +35,7 @@ export function workspacePath(hash) {
   const suffix=query?"?"+query:""
   let route
   switch(name) {
-    case "spaces": return (sub && !/^[\w-]+(~[\w-]+)?$/.test(sub)?"spaces":"spaces"+tail)+suffix
+    case "spaces": return (sub && !/^[\w-]+(~[\w-]+|~learned~[\w-]+)?$/.test(sub)?"spaces":"spaces"+tail)+suffix
     case "projects": case "review":
       return (/^t-[\w-]+$/.test(sub)?"review"+tail:"activity/projects")+suffix
     case "inbox": route="activity";break

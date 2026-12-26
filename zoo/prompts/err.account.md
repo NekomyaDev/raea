@@ -216,9 +216,6 @@ this project has already ended
 ## note.no_model
 No model is set up to read a note here
 
-## note.project_gone
-its project {{project}} is gone
-
 ## not_waiting
 {{title}} isn't waiting for anyone
 

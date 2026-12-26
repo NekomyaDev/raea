@@ -14,6 +14,7 @@ import { threadURL, documentPage } from "/space-document.js"
 import { inSpace, projectRef, unreadHere } from "/space-model.js"
 import { configure, skill, create, updateSpace, spaceClient, startProject, blankDocument } from "/space-settings.js"
 import { workspacePage } from "/workspace.js"
+import { learnedPage, lessonsOf } from "/space-lessons.js"
 import { panel, summary } from "/space-panels.js"
 
 let current
@@ -156,7 +157,7 @@ async function paint(ctx,arg,restoring) {
   close(ctx)
   const [path,query] = arg.split(/\?(.*)/)
   const [section,address] = path.split("/")
-  const [id,pid] = (address || "").split("~")
+  const [id,pid,lesson] = (address || "").split("~")
   const available = rooms.filter(x=>!x.mine.hidden)
   const space = id ? byId(available,id) : available.find(s=>s.mine.pinned) || available.sort((a,b)=>latest(b)-latest(a) || Number(!!b.primary.primary)-Number(!!a.primary.primary))[0]
   ctx.space=section==="spaces" ? space : null
@@ -182,6 +183,7 @@ async function paint(ctx,arg,restoring) {
     host.innerHTML = `<div class="sp-welcome"><h2>${id?"Space unavailable":"Spaces"}</h2><button data-create>${icon("plus")} New</button><a href="#/activity">Activity</a></div>`
     return
   }
+  if (pid==="learned") return learnedPage(host,ctx,lesson)
   if (pid || standalone) {
     host.innerHTML=`<div class="sp-bar">${standalone?backLink("#/activity/projects","Projects"):backLink(threadURL(space),space.name)}<strong>Project</strong></div><div class="sw-pending" role="status" aria-label="Opening project"></div>`
     const back=host.firstElementChild
@@ -250,11 +252,13 @@ function mount(root,arg,initial) {
   document.body.classList.add("space-home")
   const ws=state.ws
   // These lists belong to Space info and Library. Share a pending read within this mount only.
-  let skills,profiles
+  let skills,profiles,people
   const ctx=current={root,arg,rooms:[],ws,avatar,
     loadSkills() {
       return skills ??= api("/v1/skills",{ws}).then(j=>ctx.skills=j.data).catch(e=>{skills=null;throw e})
     },
+    loadPeople:()=>people ??= api("/v1/settings/people",{ws}).then(j=>j.data ?? []).catch(()=>{people=null;return []}),
+    loadLessons:s=>lessonsOf(ctx,s).then(ls=>s.lessons=ls).catch(()=>s.lessons=null),
     loadCampaigns() {
       return profiles ??= api("/v1/apps/campaigns",{ws}).then(j=>ctx.profiles=j.profiles || []).catch(()=>{profiles=null;ctx.profiles=[]})
     },

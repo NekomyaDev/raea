@@ -454,3 +454,45 @@
 .sp-submissions strong {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-bottom:4px}
 .sp-submissions button {color:var(--blue);margin:6px 12px 0 0}
 .sp-submissions [role=alert] {display:block;color:var(--bad)}
+
+/* What a space learned (space-lessons.js): a lesson a row, and one up close */
+.ls-page {flex:1;overflow:auto;overscroll-behavior:contain;container-type:inline-size}
+.ls-page main {max-width:920px;margin:auto;padding:36px 32px 64px}
+.ls-page h1 {font-size:32px;line-height:1.12;letter-spacing:-.04em;font-weight:650;text-wrap:balance}
+.ls-page h2 {font-size:14px;font-weight:570;color:var(--muted);margin:28px 0 6px}
+.ls-page main>p {font-size:16px;margin-top:10px;max-width:56ch;color:var(--muted)}
+.ls-page :is(ul,ol) {list-style:none;margin:0;padding:0}
+.ls-page h1+ul {margin-top:22px}
+.ls-page .ls-row {display:grid;grid-template-columns:58px minmax(0,1fr) minmax(0,300px);gap:14px;min-height:48px;padding:8px 10px;margin:0 -10px;border-radius:10px;align-items:center}
+.ls-row:hover {background:var(--fill)}
+.ls-row:hover strong {color:var(--ink)}
+.ls-row strong {font-size:16px;font-weight:530;line-height:1.3}
+.ls-row small {font-size:14px;text-align:right}
+.ls-faces {display:flex}
+.ls-face {display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;border-radius:50%;overflow:hidden;background:var(--fill);color:var(--muted);box-shadow:0 0 0 2px var(--paper)}
+.ls-faces .ls-face+.ls-face {margin-left:-10px}
+.ls-face img {width:100%;height:100%;object-fit:cover}
+.ls-page main button {min-height:40px;padding:0 14px;border-radius:12px;font-weight:530;color:var(--blue)}
+.ls-page main button:hover {background:var(--fill)}
+.ls-page [data-all] {margin:14px 0 0 -14px}
+.ls-page [data-undo] {border:1px solid var(--border);margin-top:16px}
+.ls-cols {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;margin-top:12px}
+.ls-page figure {display:flex;gap:16px;margin:0;padding:12px 0}
+.ls-frame {width:104px;flex:none;align-self:flex-start;border-radius:10px}
+.ls-page blockquote {margin:0;font-size:17px;line-height:1.38;overflow-wrap:anywhere}
+.ls-page figcaption {display:flex;gap:10px;margin-top:10px;font-size:13px;line-height:1.5;color:var(--muted)}
+.ls-page figcaption a {display:inline;color:var(--blue);overflow-wrap:anywhere}
+.ls-page ol li {display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:9px 0;font-size:15px;line-height:1.4}
+.ls-page ol time {line-height:21px}
+.ls-words {display:grid;gap:4px;margin-top:8px}
+.ls-words :is(ins,del) {padding:9px 12px;border-radius:9px;font-size:14px}
+.ls-words ins {background:var(--fill);text-decoration:none}
+.ls-words del {color:var(--muted)}
+@container (max-width:680px) {
+  .ls-page main {padding:24px 18px 48px}
+  .ls-page h1 {font-size:26px}
+  .ls-page .ls-row {grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:11px 10px}
+  .ls-row strong {grid-column:1/-1;grid-row:1}
+  .ls-row small {text-align:left}
+  .ls-cols {grid-template-columns:minmax(0,1fr);gap:8px}
+}

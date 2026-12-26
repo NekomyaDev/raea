@@ -5,6 +5,7 @@ import { inboxEvent } from "/inbox-event.js"
 import { preview,output,threadURL } from "/space-document.js"
 import { wrap, bindRows, bindMenu, more, projectActions, spaceActions } from "/space-actions.js"
 import { usedSkills } from "/space-settings.js"
+import { part } from "./lesson-words.js"
 
 const row = (attr,ic,label,value="") => `<button ${attr}>${icon(ic,17)}<span>${esc(label)}</span><small>${esc(value)}</small>${icon("chev",13)}</button>`
 const go = (path,ic,label,value="") => `<a href="#/${esc(path)}">${icon(ic,17)}<span>${esc(label)}</span><small>${esc(value)}</small>${icon("chev",13)}</a>`
@@ -14,6 +15,7 @@ function info(ctx) {
     <button data-pin title="${s.mine.pinned?"Unpin":"Pin"}">${icon(s.mine.pinned?"pinoff":"pin")}</button>${more(s.name)}</div>
     ${ctx.admin ? row("data-edit","edit","Edit space") : ""}
     ${row("data-projects","folder","Projects",s.items.length)}
+    ${s.lessons ? go("spaces/"+s.id+"~learned","sparkles","What it learned",s.lessons.filter(l=>part(l)==="learned").length || "") : ""}
     ${s.purpose?`<p>${esc(s.purpose)}</p>`:""}
     ${s.tags.clients.length?`<h4>Identities</h4>${ctx.clients.filter(c=>s.tags.clients.includes(c.id)).map(c=>go("library/clients/"+c.id,"palette",c.name)).join("")}`:""}
     ${s.mine.session ? go("chats/"+s.mine.bot+"~"+s.mine.session,"chat","Open full conversation")+row("data-reset","plus","Start a new conversation") : ""}
@@ -51,14 +53,14 @@ export function panel(ctx,kind) {
   for (const b of head?.querySelectorAll("[data-info],[data-projects]") || []) b.setAttribute("aria-expanded",String(kind==="info" && b.hasAttribute("data-info") || kind==="projects" && b.hasAttribute("data-projects")))
   if (!kind) return el.replaceChildren()
   const list = kind==="projects"
-  const pending = !list && !ctx.skills
+  const pending = !list && !(ctx.skills && "lessons" in ctx.space)
   el.innerHTML = `<div class="sp-bar"><strong class="sp-flex">${list?"Projects":"Space info"}</strong>
     ${list?'<button data-start title="New project">'+icon("plus",18)+'</button>':""}
     <button data-close aria-label="Close panel">${icon("close",18)}</button></div>
     ${list?'<input type="search" aria-label="Find a project" placeholder="Find a project"><div class="sp-found"></div>':pending?'<p class="sp-empty">Loading…</p>':info(ctx)}`
   if (pending) {
     const message = el.querySelector(".sp-empty")
-    return ctx.loadSkills().then(()=>{
+    return Promise.all([ctx.loadSkills(),ctx.loadLessons(ctx.space)]).then(()=>{
       if (ctx.alive() && message.isConnected) panel(ctx,kind)
     }).catch(e=>{message.textContent=e.message})
   }

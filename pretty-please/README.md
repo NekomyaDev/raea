@@ -77,7 +77,10 @@ It does all of this without asking.
 | all of raea | it holds in three workspaces, and beats the present prompt on examples it wasn't written from. It arrives as a pull request |
 
 **A space is one client's work in one workflow.** Several spaces often share a workflow, so a lesson is never written into
-one: it is kept beside it, and joins what a run reads only when the run's client and workflow are the note's.
+one: it is kept beside it, and joins what a run reads only when the run's client and workflow are the note's. Where a
+workspace has clients, a note on work that names none is heard and never tried: it could be about any of them.
+
+A rerun pays for nothing: every paid tool in it is refused, on both sides alike.
 
 **No worse** means every rerun got to where a person would look, with no more raea check errors and no more failed run
 audits than without the lesson. Something nobody measured is unknown, and unknown holds a lesson back. Lessons one note

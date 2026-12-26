@@ -102,7 +102,6 @@ pub mod note {
     pub const TEXT: Key = Key { key: "err.account.note.text", version: "err.account.note.text@d65a5c9a54eb", text: "text is the note (or send files)" }; pub fn text() -> Prompt { TEXT.fill(&[]) }
     pub const ON_ITS_WAY: Key = Key { key: "err.account.note.on_its_way", version: "err.account.note.on_its_way@aea65aa389c0", text: "a note is on its way to it already: try again in a moment" }; pub fn on_its_way() -> Prompt { ON_ITS_WAY.fill(&[]) }
     pub const NO_MODEL: Key = Key { key: "err.account.note.no_model", version: "err.account.note.no_model@59acc94baa17", text: "No model is set up to read a note here" }; pub fn no_model() -> Prompt { NO_MODEL.fill(&[]) }
-    pub const PROJECT_GONE: Key = Key { key: "err.account.note.project_gone", version: "err.account.note.project_gone@90469c4d2420", text: "its project {{project}} is gone" }; pub fn project_gone(project: &str) -> Prompt { PROJECT_GONE.fill(&[("project", project)]) }
     pub const TEXT_WORDS: Key = Key { key: "err.account.note.text_words", version: "err.account.note.text_words@29e15d470211", text: "text is the note, a few words at least" }; pub fn text_words() -> Prompt { TEXT_WORDS.fill(&[]) }
     pub const REPLAY_RUN: Key = Key { key: "err.account.note.replay_run", version: "err.account.note.replay_run@f85109ab6a15", text: "a rerun is measured, not noted on: note the project it reruns" }; pub fn replay_run() -> Prompt { REPLAY_RUN.fill(&[]) }
 }

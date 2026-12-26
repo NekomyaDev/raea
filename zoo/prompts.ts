@@ -193,7 +193,6 @@ export type Vars = {
   "err.account.not_shown_outside": { title: string };
   "err.account.link_shown": { item: string };
   "err.account.note.no_model": Record<never, never>;
-  "err.account.note.project_gone": { project: string };
   "err.account.not_waiting": { title: string };
   "err.account.replay.never_delivers": Record<never, never>;
   "err.account.revise.describe": Record<never, never>;
@@ -2854,7 +2853,6 @@ export const PROMPTS: { readonly [K in Key]: { readonly version: string; readonl
   "err.account.not_shown_outside": {"version": "err.account.not_shown_outside@0f64b9a0d8c2", "text": "{{title}} wasn't shown from outside"},
   "err.account.link_shown": {"version": "err.account.link_shown@bc83ec71b1ad", "text": "{{item}} is a link: only a file is shown"},
   "err.account.note.no_model": {"version": "err.account.note.no_model@59acc94baa17", "text": "No model is set up to read a note here"},
-  "err.account.note.project_gone": {"version": "err.account.note.project_gone@90469c4d2420", "text": "its project {{project}} is gone"},
   "err.account.not_waiting": {"version": "err.account.not_waiting@bf9077704291", "text": "{{title}} isn't waiting for anyone"},
   "err.account.replay.never_delivers": {"version": "err.account.replay.never_delivers@43264456055e", "text": "this is a rerun that tries a lesson: it stops here and never delivers"},
   "err.account.revise.describe": {"version": "err.account.revise.describe@1cfef7824599", "text": "say what to change"},
@@ -5327,7 +5325,7 @@ export const PROMPTS: { readonly [K in Key]: { readonly version: string; readonl
 };
 
 /** a hash over every key's version: the registry's words, in one name a run can record */
-export const BUNDLE = "268a1b54d2eb";
+export const BUNDLE = "88ff3002ea5b";
 
 /** KEY's text with each {{var}} filled from VARS */
 export function say<K extends Key>(key: K, ...vars: keyof Vars[K] extends never ? [] : [Vars[K]]): Prompt {
