@@ -14,8 +14,8 @@ It is four things in a loop. There is no fifth; anything else is one of these, o
 
 A note teaches a lesson, the lesson changes a prompt, the next run reads the prompt, and someone looks at the run.
 
-The files are pure functions: no storage, no model calls, no clock. raea cloud (raea-platform, `harness/notes.ts` and
-`lessons.ts`) and the raea app (`apps/app/host/taste.ts`) keep the notes and lessons and ask the one model call,
+The files are pure functions: no storage, no model calls, no clock. raea cloud (raea-platform,
+`harness/lessons.ts`) and the raea app (`apps/app/host/taste.ts`) keep the notes and lessons and ask the one model call,
 `note.learn` (`zoo/fns/note.learn`). This repo is public: nobody's notes or lessons are ever in it.
 
 ## What each thing you may know it by is here

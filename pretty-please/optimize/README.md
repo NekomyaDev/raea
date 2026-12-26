@@ -10,4 +10,9 @@ rubric's one copy being that function's answer fields; its `dead_air` is raea ch
 their agreement with a person's notes and blind picks; `loop.ts` reads the loop's numbers from run records. `spend.ts`
 holds the layer's month cap, which score, GEPA and each judge batch check before they spend (`spend.ts check`).
 
+`notes.ts SET.json` runs a set of hand-labelled notes through `note.learn` and the library's rules one after another, as
+they arrive live, and prints every piece read wrong and every pair joined or kept apart wrongly. `sets/coffee.held.json`
+is held out: it is read once a prompt is final, never while one is written. A client's notes are labelled in a private
+repo and passed by path.
+
 Each file's header gives its usage; the pull request that added them (#753) lists the CLI.
