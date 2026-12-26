@@ -1,13 +1,13 @@
 // The README's rules, held: what a note may teach, what it never may, and how a lesson moves.
 import { describe, expect, test } from "bun:test";
-import { above, BREAKS, done, forbidden, hear, HOLDS, make, names, next, reviewed, tried, undo, wider, widened, withdraw, type Heard, type Lesson } from "../lesson.ts";
-import { NOWHERE, placeText, speaker, type Note } from "../note.ts";
+import { above, BREAKS, done, forbidden, hear, HOLDS, make, names, next, reviewed, tried, undo, wider, widened, withdraw, type Heard, type Lesson, unmade } from "../lesson.ts";
+import { marksOf, NOWHERE, placeOf, placeText, speaker, type Note } from "../note.ts";
 import { build } from "../prompt.ts";
 import { worse, type Read, type Rerun, type Side } from "../run.ts";
 
 let n = 0;
 const id = () => `ls-${++n}`;
-const note = (o: Partial<Note> = {}): Note => ({ id: `note-${++n}`, text: "x", by: { kind: "person", name: "Ada" }, at: ++n, kind: "edit", place: NOWHERE, cuts: [], test: null, project: "p1", run: "r1", workspace: "w", client: "A", workflow: "f", ...o });
+const note = (o: Partial<Note> = {}): Note => ({ id: `note-${++n}`, text: "x", by: { kind: "person", name: "Ada" }, at: ++n, kind: "edit", place: NOWHERE, marks: [], cuts: [], test: null, project: "p1", run: "r1", workspace: "w", client: "A", workflow: "f", ...o });
 const said = (o: Partial<Heard> = {}): Heard => ({ quote: "she's cut off", why: "", lasts: "always", same: "", against: "", says: "Never cut inside a word.", words: "Let every word finish before a cut.", shared: "Let every word finish before a cut.", step: "Edit", fix: "check", check: "words", target: "", touches: "nothing", ...o });
 const one = (o: { note?: Partial<Note>; item?: Partial<Heard>; had?: Lesson[]; read?: Read[] } = {}) => hear(note(o.note), [said(o.item)], o.had ?? [], { read: o.read ?? [], id, checks: (c) => (c === "words" ? c : undefined) })[0]!;
 const fine: Side = { finished: true, errors: 1, failed: 0 };
@@ -96,6 +96,15 @@ describe("what it can't do", () => {
       expect(next(hear(note(), [said({ same: l.id })], [more], { read: [], id })[0]!).do).toBe("rerun");
     }
     expect(speaker({ by: "your team", text: "redo it" })).toBe("unsigned");
+    expect(speaker({ by: "Ada", text: "redo it", signed: true })).toBe("person");
+    const sent = "To change:\nFile 1 (a_v1.mp4) at 0:29.0 (79% across, 70% down): I don't like the gradient, use boxes.\n  What I marked on the frame: https://x/y\nFile 3 (b_v1.mp4) at 1:02.5: too dark\n\nNotes (nothing to change for these):\nAt 0:04.0: love this";
+    expect(marksOf(sent)).toEqual([
+      { text: "I don't like the gradient, use boxes.", kind: "edit", place: { media: 0, file: "a_v1.mp4", t: 29, x: 0.79, y: 0.7 } },
+      { text: "too dark", kind: "edit", place: { media: 2, file: "b_v1.mp4", t: 62.5, x: null, y: null } },
+      { text: "love this", kind: "thought", place: { media: null, file: null, t: 4, x: null, y: null } },
+    ]);
+    expect(placeOf({ place: { ...NOWHERE, version: 1 }, marks: marksOf(sent) }, "Too dark")).toMatchObject({ version: 1, file: "b_v1.mp4", t: 62.5 });
+    expect(marksOf("Fairly decent, but it's a rough cut: at 0:10 nothing happens")).toEqual([]);
   });
   test("one client's lesson never reaches another's work, though they share a workflow", () => {
     const l = live();
@@ -145,7 +154,7 @@ describe("stronger, and back", () => {
     const twice = { ...d, proof: [{ run: "z", project: "p", at: ++n, level: 4 as const, again: true, broke: false }] };
     expect(step(twice)).toMatchObject({ built: null, level: 4 });
   });
-  const see = (l: Lesson, o: { broke?: boolean } = {}) => reviewed(l, { run: `s${++n}`, project: "p", at: ++n, level: l.level, again: false, broke: !!o.broke });
+  const see = (l: Lesson, o: { broke?: boolean } = {}) => reviewed(l, { run: `s${++n}`, project: `q${++n}`, at: ++n, level: l.level, again: false, broke: !!o.broke });
   test("holding after enough reviewed runs without it said again, and live again when it is", () => {
     let l = live();
     for (let i = 0; i < HOLDS - 1; i++) l = see(l);
@@ -154,11 +163,26 @@ describe("stronger, and back", () => {
     expect(l.status).toBe("holding");
     expect(again(l).status).toBe("live");
   });
+  test("one project counts once, however many versions it took", () => {
+    let l = live();
+    for (let i = 0; i < HOLDS + 2; i++) l = reviewed(l, { run: `v${i}`, project: "same", at: ++n, level: l.level, again: false, broke: false });
+    expect(l.proof.length).toBe(1);
+    expect(next(l).do).toBe("wait");
+  });
+  test("an edit the next version left unmade is the lesson said again; one from another note, or not live, isn't", () => {
+    const l = live(), o = { note: l.why[0]!.note, run: "v2", project: "p9", at: ++n, found: "still cut off at 0:07" };
+    expect(step(unmade(l, o))).toMatchObject({ level: 2, status: "live" });
+    expect(unmade(l, { ...o, note: "another" })).toBe(l);
+    const h = one();
+    expect(unmade(h, { ...o, note: h.why[0]!.note })).toBe(h);
+  });
   test("a level that stops runs reaching a person is undone, exactly to the words before", () => {
     let l = step(again(live()));
     const before = l.events.at(-1)!.was;
     for (let i = 0; i < BREAKS; i++) l = see(l, { broke: true });
     expect(next(l).do).toBe("undo");
+    // and the notes that raised it, older than the undo, don't raise it again
+    expect(next(step(l)).do).toBe("wait");
     l = step(l);
     expect({ words: l.words, level: l.level }).toEqual(before!);
     expect(next(l).do).toBe("wait");

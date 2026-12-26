@@ -23,7 +23,7 @@ export interface Where {
 }
 /** One time a note said it: the note, its own words for this, and whether they meant every time. */
 export interface Why { note: string; quote: string; at: number; by: Note["by"]; project: string; always: boolean }
-/** One reviewed run that read it: whether it had to be said again, or the run never got to a person. */
+/** One project whose work read it and was reviewed, counted once however many versions it took: whether it had to be said again, or the run never got to a person. */
 export interface Seen { run: string; project: string; at: number; level: Level; again: boolean; broke: boolean }
 export interface Event {
   at: number;
@@ -94,7 +94,7 @@ function move(l: Lesson, to: Partial<Lesson>, did: Event["did"], why: string, at
 }
 const people = (l: Lesson) => l.why.filter((w) => w.by.kind === "person");
 const said = (l: Lesson) => new Set(people(l).map((w) => w.note)).size;
-const since = (l: Lesson) => l.proof.filter((p) => p.at >= l.changed && p.level === l.level);
+const since = (l: Lesson) => l.proof.filter((p) => p.at > l.changed && p.level === l.level);
 
 /** Whether a run reads a lesson's scope: its own client's work in its own workflow, its workspace, or everywhere. */
 export function inReach(w: Where, r: Pick<Run, "workspace" | "client" | "workflow">): boolean {
@@ -128,7 +128,7 @@ export function hear(n: Note, items: Heard[], lessons: Lesson[], o: { read: Read
       // said again only when the run it was said about had the lesson in front of it: else the words never got a chance
       const again = working(was) && !!read && teaches(n);
       const seen: Seen = { run: n.run ?? n.id, project: n.project, at: n.at, level: (read?.level ?? was.level) as Level, again: true, broke: false };
-      keep(again ? move({ ...more, proof: [...was.proof.filter((p) => p.run !== seen.run), seen] }, { status: "live" }, "again", `Said again on work that had read it: "${i.quote}"`, n.at) : move(more, {}, "said", `Also said: "${i.quote}"`, n.at));
+      keep(again ? move({ ...more, proof: [...was.proof.filter((p) => p.project !== seen.project), seen] }, { status: "live" }, "again", `Said again on work that had read it: "${i.quote}"`, n.at) : move(more, {}, "said", `Also said: "${i.quote}"`, n.at));
       continue;
     }
     // raea can't do it yet: no words would help an agent, so it has none and goes to a developer
@@ -192,16 +192,24 @@ export const done = (l: Lesson, by: string, at: number): Lesson => ({ ...move(l,
 /** What a rerun found, kept on the lesson for `next` to read. */
 export const tried = (l: Lesson, rows: Rerun[]): Lesson => ({ ...l, rerun: rows });
 
-/** Back to what agents read before its last change to them; a lesson whose first words were the change is dropped. */
+/** Back to what agents read before the change that gave them these words (an undo is never itself undone); a lesson whose first words were the change is dropped. */
 export function undo(l: Lesson, why: string, at: number): Lesson {
-  const e = [...l.events].reverse().find((x) => JSON.stringify(x.was) !== JSON.stringify(x.now) && JSON.stringify(x.now) === JSON.stringify(face(l)));
+  const e = [...l.events].reverse().find((x) => x.did !== "undone" && JSON.stringify(x.was) !== JSON.stringify(x.now) && JSON.stringify(x.now) === JSON.stringify(face(l)));
   return e?.was ? move(l, { ...e.was, status: "live" }, "undone", why, at) : move(l, { status: "dropped" }, "undone", why, at);
 }
 
 /** A reviewed run that read it: kept once a run, and "said again" is never overwritten by silence. */
 export function reviewed(l: Lesson, s: Seen): Lesson {
-  const was = l.proof.find((p) => p.run === s.run);
-  return was?.again ? l : { ...l, proof: [...l.proof.filter((p) => p.run !== s.run), s] };
+  const was = l.proof.find((p) => p.project === s.project);
+  return was?.again ? l : { ...l, proof: [...l.proof.filter((p) => p.project !== s.project), s] };
+}
+
+/** The next version left an edit unmade that this lesson came from. The run had the note itself in front of it, so
+ *  that is the lesson having to be said again, before anyone says it. */
+export function unmade(l: Lesson, o: { note: string; run: string; project: string; at: number; found: string }): Lesson {
+  if (!working(l) || !l.why.some((w) => w.note === o.note)) return l;
+  const seen: Seen = { run: o.run, project: o.project, at: o.at, level: l.level, again: true, broke: false };
+  return move({ ...l, proof: [...l.proof.filter((p) => p.project !== o.project), seen] }, {}, "again", `The next version didn't make the edit: ${o.found}`, o.at);
 }
 
 /** A note taken back: what it said goes with it, and a lesson no note supports any more is dropped. */

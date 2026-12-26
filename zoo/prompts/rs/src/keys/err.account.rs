@@ -47,7 +47,6 @@ pub const STATUS_SEMICOLON: Key = Key { key: "err.account.status_semicolon", ver
 pub const IDEATE_OFF: Key = Key { key: "err.account.ideate_off", version: "err.account.ideate_off@e04dc982641d", text: "{{name}} doesn't have Ideate on" }; pub fn ideate_off(name: &str) -> Prompt { IDEATE_OFF.fill(&[("name", name)]) }
 pub const IDS_OF: Key = Key { key: "err.account.ids_of", version: "err.account.ids_of@b60decc04301", text: "{{param}} is a list of ids" }; pub fn ids_of(param: &str) -> Prompt { IDS_OF.fill(&[("param", param)]) }
 pub const IDS_MOST: Key = Key { key: "err.account.ids_most", version: "err.account.ids_most@a8374e65cd89", text: "at most 50 {{param}}" }; pub fn ids_most(param: &str) -> Prompt { IDS_MOST.fill(&[("param", param)]) }
-pub const FUNCTION_KIND: Key = Key { key: "err.account.function_kind", version: "err.account.function_kind@27f00d3fcf0a", text: "kind is register or function" }; pub fn function_kind() -> Prompt { FUNCTION_KIND.fill(&[]) }
 pub const NO_VERSION: Key = Key { key: "err.account.no_version", version: "err.account.no_version@696da3127bce", text: "{{id}} has no version {{version}}" }; pub fn no_version(id: &str, version: &str) -> Prompt { NO_VERSION.fill(&[("id", id), ("version", version)]) }
 pub const FORM_FILE_SIZE: Key = Key { key: "err.account.form_file_size", version: "err.account.form_file_size@a5ac910411d2", text: "a file is at most {{mb}} MB: send a link to a bigger one" }; pub fn form_file_size(mb: &str) -> Prompt { FORM_FILE_SIZE.fill(&[("mb", mb)]) }
 pub const NOT_SERVED: Key = Key { key: "err.account.not_served", version: "err.account.not_served@7d0aba0c92a8", text: "{{method}} isn't served on {{path}}" }; pub fn not_served(method: &str, path: &str) -> Prompt { NOT_SERVED.fill(&[("method", method), ("path", path)]) }
@@ -102,10 +101,10 @@ pub mod note {
     use crate::{Key, Prompt};
     pub const TEXT: Key = Key { key: "err.account.note.text", version: "err.account.note.text@d65a5c9a54eb", text: "text is the note (or send files)" }; pub fn text() -> Prompt { TEXT.fill(&[]) }
     pub const ON_ITS_WAY: Key = Key { key: "err.account.note.on_its_way", version: "err.account.note.on_its_way@aea65aa389c0", text: "a note is on its way to it already: try again in a moment" }; pub fn on_its_way() -> Prompt { ON_ITS_WAY.fill(&[]) }
-    pub const NO_MODEL: Key = Key { key: "err.account.note.no_model", version: "err.account.note.no_model@d3e66fdf095b", text: "No model is set up to route a note here" }; pub fn no_model() -> Prompt { NO_MODEL.fill(&[]) }
+    pub const NO_MODEL: Key = Key { key: "err.account.note.no_model", version: "err.account.note.no_model@59acc94baa17", text: "No model is set up to read a note here" }; pub fn no_model() -> Prompt { NO_MODEL.fill(&[]) }
     pub const PROJECT_GONE: Key = Key { key: "err.account.note.project_gone", version: "err.account.note.project_gone@90469c4d2420", text: "its project {{project}} is gone" }; pub fn project_gone(project: &str) -> Prompt { PROJECT_GONE.fill(&[("project", project)]) }
     pub const TEXT_WORDS: Key = Key { key: "err.account.note.text_words", version: "err.account.note.text_words@29e15d470211", text: "text is the note, a few words at least" }; pub fn text_words() -> Prompt { TEXT_WORDS.fill(&[]) }
-    pub const REPLAY_RUN: Key = Key { key: "err.account.note.replay_run", version: "err.account.note.replay_run@443c2ae6dc8c", text: "a replay's run is looked at, not noted on: note the run it replays" }; pub fn replay_run() -> Prompt { REPLAY_RUN.fill(&[]) }
+    pub const REPLAY_RUN: Key = Key { key: "err.account.note.replay_run", version: "err.account.note.replay_run@f85109ab6a15", text: "a rerun is measured, not noted on: note the project it reruns" }; pub fn replay_run() -> Prompt { REPLAY_RUN.fill(&[]) }
 }
 pub mod tag {
     use crate::{Key, Prompt};
@@ -114,10 +113,7 @@ pub mod tag {
 }
 pub mod replay {
     use crate::{Key, Prompt};
-    pub const NEVER_DELIVERS: Key = Key { key: "err.account.replay.never_delivers", version: "err.account.replay.never_delivers@da04e554190f", text: "a replay stops here and never delivers: make its draft live from the note on its workflow's page" }; pub fn never_delivers() -> Prompt { NEVER_DELIVERS.fill(&[]) }
-    pub const NO_STOP: Key = Key { key: "err.account.replay.no_stop", version: "err.account.replay.no_stop@487b028cdaf2", text: "{{workflow}} has no person stop for a replay to stop at" }; pub fn no_stop(workflow: &str) -> Prompt { NO_STOP.fill(&[("workflow", workflow)]) }
-    pub const NO_BRIEF: Key = Key { key: "err.account.replay.no_brief", version: "err.account.replay.no_brief@70676ef8457e", text: "{{workflow}} has no saved brief to replay" }; pub fn no_brief(workflow: &str) -> Prompt { NO_BRIEF.fill(&[("workflow", workflow)]) }
-    pub const FIRST: Key = Key { key: "err.account.replay.first", version: "err.account.replay.first@378eb4e1f328", text: "replay its draft first: it goes live once a replay has reached its stop" }; pub fn first() -> Prompt { FIRST.fill(&[]) }
+    pub const NEVER_DELIVERS: Key = Key { key: "err.account.replay.never_delivers", version: "err.account.replay.never_delivers@43264456055e", text: "this is a rerun that tries a lesson: it stops here and never delivers" }; pub fn never_delivers() -> Prompt { NEVER_DELIVERS.fill(&[]) }
 }
 pub mod revise {
     use crate::{Key, Prompt};

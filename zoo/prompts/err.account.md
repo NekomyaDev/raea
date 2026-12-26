@@ -214,7 +214,7 @@ this project has already ended
 {{item}} is a link: only a file is shown
 
 ## note.no_model
-No model is set up to route a note here
+No model is set up to read a note here
 
 ## note.project_gone
 its project {{project}} is gone
@@ -223,7 +223,7 @@ its project {{project}} is gone
 {{title}} isn't waiting for anyone
 
 ## replay.never_delivers
-a replay stops here and never delivers: make its draft live from the note on its workflow's page
+this is a rerun that tries a lesson: it stops here and never delivers
 
 ## revise.describe
 say what to change
@@ -289,19 +289,7 @@ at_once is how many of its projects work at once, 1 to 50, or null for no limit
 text is the note, a few words at least
 
 ## note.replay_run
-a replay's run is looked at, not noted on: note the run it replays
-
-## function_kind
-kind is register or function
-
-## replay.no_stop
-{{workflow}} has no person stop for a replay to stop at
-
-## replay.no_brief
-{{workflow}} has no saved brief to replay
-
-## replay.first
-replay its draft first: it goes live once a replay has reached its stop
+a rerun is measured, not noted on: note the project it reruns
 
 ## no_version
 {{id}} has no version {{version}}

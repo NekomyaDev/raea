@@ -24,6 +24,8 @@ export interface Place {
 }
 export const NOWHERE: Place = { step: "", version: null, versionAt: null, media: null, file: null, t: null, until: null, x: null, y: null }
 
+/** One marked spot of a review sent as one note. */
+export interface Mark { text: string; kind: "edit" | "thought"; place: Partial<Place> }
 export interface Note {
   id: string
   text: string
@@ -32,6 +34,8 @@ export interface Note {
   /** an edit asks for a change to this piece; a thought is about it, and asks for nothing now */
   kind: "edit" | "thought"
   place: Place
+  /** what it marked, when one review marked several spots: each with its own words and place */
+  marks: Mark[]
   /** the other cuts it was said about too, when it was said about a group */
   cuts: string[]
   /** the matrix test it was said on, when there is one */
@@ -43,16 +47,48 @@ export interface Note {
   workflow: string | null
 }
 
+const MARK = /^(?:File (\d+)(?: \((.+?)\))?|(\S.*?), at|At)(?: at)? (\d+):(\d+(?:\.\d+)?)(?: \((\d+)% across, (\d+)% down\))?: (.*)$/
+/** The spots a review marked, read back from the lines the review page writes them as (apps/dashboard/notes.js compose):
+ *  "File 1 (a.mp4) at 0:29.0 (79% across, 70% down): too fast". A line that marks nothing belongs to no spot. */
+export function marksOf(text: string): Mark[] {
+  let kind: Mark["kind"] = "edit"
+  return text.split("\n").flatMap((l): Mark[] => {
+    if (/^Notes \(nothing to change/.test(l)) kind = "thought"
+    const m = MARK.exec(l.trim())
+    if (!m) return []
+    const pct = (s?: string) => (s === undefined ? null : Number(s) / 100)
+    return [{ text: m[8]!.trim(), kind, place: { media: m[1] ? Number(m[1]) - 1 : null, file: m[2] ?? m[3] ?? null, t: Number(m[4]) * 60 + Number(m[5]), x: pct(m[6]), y: pct(m[7]) } }]
+  })
+}
+/** Where one piece of a note was said: its own mark's place, else the note's. */
+export function placeOf(n: Pick<Note, "place" | "marks">, quote: string): Place {
+  const said = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), q = said(quote)
+  const m = n.marks.find((x) => said(x.text).includes(q) || q.includes(said(x.text)))
+  return m ? { ...n.place, ...m.place } : n.place
+}
+
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 /** an agent that signs its own words, whoever's account it typed them in: "From Claude (reviewing on…)" */
 const SIGNED_AGENT = /^\s*(?:from|by)\s+(?:claude|codex|an?\s+agent|raea|chatgpt|gemini)\b/i
 
 /** Who a note is by: the role it came in with, then its own first words, then the name on it. A name alone proves
- *  nothing, so one that is neither an email nor signed in is unsigned. */
-export function speaker(o: { by: string; text: string; role?: string; signedIn?: boolean }): Speaker {
+ *  nothing, so one that is neither an email nor `signed` (a name someone gave as they wrote) is unsigned. */
+export function speaker(o: { by: string; text: string; role?: string; signed?: boolean }): Speaker {
   if (o.role === "agent" || o.role === "mcp" || SIGNED_AGENT.test(o.text)) return "agent"
   if (o.role === "research") return "research"
-  return o.signedIn || EMAIL.test(o.by.trim()) ? "person" : "unsigned"
+  return o.signed || EMAIL.test(o.by.trim()) ? "person" : "unsigned"
+}
+
+/** One thing a note asked for, and whether the next version does it (zoo's edit.made looks at both). */
+export interface Edit {
+  /** the note's own words for it */
+  quote: string
+  made: "yes" | "partly" | "no" | "can't tell"
+  /** what was seen in the version it was said on, and in the next one */
+  before: string
+  after: string
+  /** the version looked at: its report's index */
+  version: number
 }
 
 /** Whether a note may put a lesson to work. */

@@ -36,7 +36,3 @@ export function build(lessons: Lesson[], run: Pick<Run, "workspace" | "client" |
     read: mine.map((l) => ({ lesson: l.id, version: l.version, level: l.level })),
   };
 }
-
-/** What an agent is told when a measure says its work doesn't hold a lesson, before any person has seen it. */
-export const sentBack = (missed: { words: string; found: string }[]): string =>
-  say("lessons.sent_back", { lines: missed.map((m) => `- ${m.words} (${m.found})`).join("\n") });

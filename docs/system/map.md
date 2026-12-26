@@ -24,10 +24,9 @@ Memory notes, prompts and other docs point here instead of restating it. `tools/
 5. Before merging, ask of the diff: does this make one fact, name or rule in a second place? Does one change now land
    in one place? `tools/system.sh check` asks the parts a script can.
 
-A person's note on a run that raea cloud routes to a check or a capability arrives as a draft row it keeps on the note
-(its id and probe left blank), never a row here: it stays open until someone does step 1 with it, probe and all, and
-marks it promoted with the row's id. A function's draft (a row for `zoo/fns/<id>/failures.jsonl`) is kept and promoted
-the same way. `GET /v1/notes/drafts?open=1` lists the open ones; `POST /v1/notes/:note/promote {kind, i, as}` marks one.
+A lesson people had to say again after raea checked for it is a developer's task (`pretty-please/README.md`, level 4), kept
+on the lesson and never a row here. Someone does step 1 with it, probe and all, then closes it with
+`POST /v1/lessons/:lesson/done {as}`, naming the pull request. `GET /v1/lessons` lists them with what each is waiting for.
 
 ## The census
 

@@ -81,6 +81,7 @@
     ],
     "calls": [
       "/v1/notes",
+      "/v1/lessons",
       "/v1/projects/:id/note"
     ],
     "targets": [

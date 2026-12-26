@@ -115,12 +115,13 @@ export const API = {
   notes: {
     "GET /v1/notes": list(),
     "POST /v1/notes": json(),
-    "GET /v1/notes/drafts": list(),
     "GET /v1/notes/:note": get(),
-    "POST /v1/notes/:note/promote": json(),
-    "POST /v1/notes/:note/route": json(),
-    "POST /v1/notes/:note/replay": json(),
-    "POST /v1/notes/:note/live": json(),
+    "DELETE /v1/notes/:note": json(),
+    "POST /v1/notes/:note/learn": json(),
+    "GET /v1/lessons": list(),
+    "GET /v1/lessons/:lesson": get(),
+    "POST /v1/lessons/:lesson/undo": json(),
+    "POST /v1/lessons/:lesson/done": json(),
   },
   projects: {
     "GET /v1/projects": list(),

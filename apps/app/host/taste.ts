@@ -74,7 +74,7 @@ function carried(): Lesson[] {
   type Old = { id: string; when: string; project: string; kind: string; said: string; settled?: string }
   return readFileSync(file, "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as Old).filter((c) => !c.settled).flatMap((c) => {
     const at = Date.parse(c.when)
-    const note: Note = { id: c.id, text: c.said, by: { kind: "person", name: "you" }, at, kind: "edit", place: NOWHERE, cuts: [], test: null, project: c.project, run: null, workspace: "desktop", client: null, workflow: null }
+    const note: Note = { id: c.id, text: c.said, by: { kind: "person", name: "you" }, at, kind: "edit", place: NOWHERE, marks: [], cuts: [], test: null, project: c.project, run: null, workspace: "desktop", client: null, workflow: null }
     return hear(note, [{ quote: c.said, why: "", lasts: "unclear", same: "", against: "", says: c.said, words: c.said, shared: "", step: `${fileFor(undefined, c.kind)} / Always`, fix: "words", check: "", target: "", touches: "nothing" }], [], { read: [], id: () => `ls-${c.id}` })
   })
 }
@@ -113,7 +113,7 @@ export function proposalOf(l: Lesson, kind: string): Proposal | undefined {
 export async function record(c: Correction): Promise<{ note: Note; proposal?: Proposal }> {
   mkdirSync(TASTE(), { recursive: true })
   const at = Date.now()
-  const note: Note = { id: `note-${at.toString(36)}`, text: c.said, by: { kind: "person", name: "you" }, at, kind: "edit", place: { ...NOWHERE, file: c.item }, cuts: [], test: null, project: c.project, run: null, workspace: "desktop", client: null, workflow: null }
+  const note: Note = { id: `note-${at.toString(36)}`, text: c.said, by: { kind: "person", name: "you" }, at, kind: "edit", place: { ...NOWHERE, file: c.item }, marks: [], cuts: [], test: null, project: c.project, run: null, workspace: "desktop", client: null, workflow: null }
   appendFileSync(NOTES(), JSON.stringify(note) + "\n")
   const { out } = await ask(noteLearnFn, learnInput(c, lessons(), await sections()), { what: "Learning from your notes" })
   // read again: another correction may have been learned from while this one was read

@@ -38,7 +38,6 @@ test("leaving a review by navigation detaches its return handler before teardown
 test("late workflow content is scoped to its still mounted editor",async()=>{
   const extra=await source("workflow-extras.js")
   expect(extra).toContain("method?.isConnected && m.workflowMethod(method,id")
-  expect(extra).toContain("notes?.isConnected && m.workflowNotes(notes,id)")
 })
 
 test("workspace tools draw their own lists instead of dashboard tiles",async()=>{

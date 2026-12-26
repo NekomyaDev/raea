@@ -37,6 +37,9 @@ It keeps the exact words, and: who said it (a person, an agent, research, or nob
 which file, the moment or span, the place in the frame, whether it asks for an edit or is a thought, the other cuts it
 was said about, and the matrix test it was said on, when there is one. Nothing changes a note once it is kept.
 
+When the next version arrives, `edit.made` (`zoo/fns/edit.made`) looks at both and says whether each thing asked for was
+done. That is kept beside the note.
+
 Only a person's note teaches. An agent's teaches nothing, whoever's account it came through. One nobody signed ("your
 team") is kept and shown, and waits for a person to say the same.
 
@@ -77,13 +80,15 @@ It does all of this without asking.
 one: it is kept beside it, and joins what a run reads only when the run's client and workflow are the note's.
 
 **No worse** means every rerun got to where a person would look, with no more raea check errors and no more failed run
-audits than without the lesson. Something nobody measured is unknown, and unknown holds a lesson back.
+audits than without the lesson. Something nobody measured is unknown, and unknown holds a lesson back. Lessons one note
+teaches are tried together; when that is worse, they are tried in halves until the one to blame is alone.
 
 The app has no old briefs to rerun, so there a lesson said twice is put to the person as a question instead.
 
 ## When words don't work
 
-Each time it has to be said again, on work that had read it, a lesson moves up one level.
+Each time it has to be said again, on work that had read it, a lesson moves up one level. An edit the next version left
+unmade counts as said again: the run had the note itself in front of it.
 
 | Level | What changes | Good for |
 |---|---|---|

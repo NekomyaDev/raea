@@ -218,10 +218,6 @@ export type Vars = {
   "err.account.trigger.at_once": Record<never, never>;
   "err.account.note.text_words": Record<never, never>;
   "err.account.note.replay_run": Record<never, never>;
-  "err.account.function_kind": Record<never, never>;
-  "err.account.replay.no_stop": { workflow: string };
-  "err.account.replay.no_brief": { workflow: string };
-  "err.account.replay.first": Record<never, never>;
   "err.account.no_version": { id: string; version: string };
   "err.account.webhook.none": Record<never, never>;
   "err.account.webhook.workspace_paused": Record<never, never>;
@@ -774,10 +770,6 @@ export type Vars = {
   "err.method.method_strategy_has": { strategy_parts: string; k: string };
   "err.method.method_strategy_raeas_words": { strategy_parts: string };
   "err.method.method_text_minutes_run": { kinds: string; strategy_parts: string };
-  "err.notes.saved_brief_workflow_one": { bad: string };
-  "err.notes.register_rows_id_b": Record<never, never>;
-  "err.notes.what_became_register_rows": Record<never, never>;
-  "err.notes.i_one_drafts": { list: string; kind: string };
   "err.people.no_person": { id: string };
   "err.people.already_workspace": { email: string };
   "err.people.role_owner_admin_member": Record<never, never>;
@@ -2065,7 +2057,6 @@ export type Vars = {
   "lessons.start": { lines: string };
   "lessons.step": { lines: string };
   "lessons.stop": { lines: string };
-  "lessons.sent_back": { lines: string };
   "probe.ready": Record<never, never>;
   "run.acp.stopped": Record<never, never>;
   "run.acp.sent": Record<never, never>;
@@ -2862,10 +2853,10 @@ export const PROMPTS: { readonly [K in Key]: { readonly version: string; readonl
   "err.account.link_delivered": {"version": "err.account.link_delivered@6b5d8f6d64ca", "text": "{{item}} is a link: only a file is delivered"},
   "err.account.not_shown_outside": {"version": "err.account.not_shown_outside@0f64b9a0d8c2", "text": "{{title}} wasn't shown from outside"},
   "err.account.link_shown": {"version": "err.account.link_shown@bc83ec71b1ad", "text": "{{item}} is a link: only a file is shown"},
-  "err.account.note.no_model": {"version": "err.account.note.no_model@d3e66fdf095b", "text": "No model is set up to route a note here"},
+  "err.account.note.no_model": {"version": "err.account.note.no_model@59acc94baa17", "text": "No model is set up to read a note here"},
   "err.account.note.project_gone": {"version": "err.account.note.project_gone@90469c4d2420", "text": "its project {{project}} is gone"},
   "err.account.not_waiting": {"version": "err.account.not_waiting@bf9077704291", "text": "{{title}} isn't waiting for anyone"},
-  "err.account.replay.never_delivers": {"version": "err.account.replay.never_delivers@da04e554190f", "text": "a replay stops here and never delivers: make its draft live from the note on its workflow's page"},
+  "err.account.replay.never_delivers": {"version": "err.account.replay.never_delivers@43264456055e", "text": "this is a rerun that tries a lesson: it stops here and never delivers"},
   "err.account.revise.describe": {"version": "err.account.revise.describe@1cfef7824599", "text": "say what to change"},
   "err.account.bot_gone": {"version": "err.account.bot_gone@7df032ba3eb8", "text": "the bot that worked on this project is gone"},
   "err.account.publish_connect": {"version": "err.account.publish_connect@42b5df7a121a", "text": "Connect your raea.io account to publish (Share, Connect raea.io)"},
@@ -2887,11 +2878,7 @@ export const PROMPTS: { readonly [K in Key]: { readonly version: string; readonl
   "err.account.trigger.reply_board": {"version": "err.account.trigger.reply_board@cdb327229a66", "text": "only a board trigger can reply on its item"},
   "err.account.trigger.at_once": {"version": "err.account.trigger.at_once@e1cc72498011", "text": "at_once is how many of its projects work at once, 1 to 50, or null for no limit"},
   "err.account.note.text_words": {"version": "err.account.note.text_words@29e15d470211", "text": "text is the note, a few words at least"},
-  "err.account.note.replay_run": {"version": "err.account.note.replay_run@443c2ae6dc8c", "text": "a replay's run is looked at, not noted on: note the run it replays"},
-  "err.account.function_kind": {"version": "err.account.function_kind@27f00d3fcf0a", "text": "kind is register or function"},
-  "err.account.replay.no_stop": {"version": "err.account.replay.no_stop@487b028cdaf2", "text": "{{workflow}} has no person stop for a replay to stop at"},
-  "err.account.replay.no_brief": {"version": "err.account.replay.no_brief@70676ef8457e", "text": "{{workflow}} has no saved brief to replay"},
-  "err.account.replay.first": {"version": "err.account.replay.first@378eb4e1f328", "text": "replay its draft first: it goes live once a replay has reached its stop"},
+  "err.account.note.replay_run": {"version": "err.account.note.replay_run@f85109ab6a15", "text": "a rerun is measured, not noted on: note the project it reruns"},
   "err.account.no_version": {"version": "err.account.no_version@696da3127bce", "text": "{{id}} has no version {{version}}"},
   "err.account.webhook.none": {"version": "err.account.webhook.none@8e8645d114d3", "text": "no such webhook"},
   "err.account.webhook.workspace_paused": {"version": "err.account.webhook.workspace_paused@24ed637153f7", "text": "this workspace is paused"},
@@ -3444,10 +3431,6 @@ export const PROMPTS: { readonly [K in Key]: { readonly version: string; readonl
   "err.method.method_strategy_has": {"version": "err.method.method_strategy_has@f99a52e46026", "text": "method.strategy has {{strategy_parts}}, not {{k}}"},
   "err.method.method_strategy_raeas_words": {"version": "err.method.method_strategy_raeas_words@cf4de384565b", "text": "method.strategy is raea's words to the agent by part ({{strategy_parts}}), each text"},
   "err.method.method_text_minutes_run": {"version": "err.method.method_text_minutes_run@f9271e7297f2", "text": "method is { text, minutes: { run, due, calm }, steps: { {{kinds}} }, strategy: { {{strategy_parts}} } } (any part of it), or null for raea's"},
-  "err.notes.saved_brief_workflow_one": {"version": "err.notes.saved_brief_workflow_one@c9214b933e87", "text": "{{bad}} isn't a saved brief of this workflow (one of its own projects that ran)"},
-  "err.notes.register_rows_id_b": {"version": "err.notes.register_rows_id_b@885416e33097", "text": "a register row's id is B and its number (docs/system/broken.tsv)"},
-  "err.notes.what_became_register_rows": {"version": "err.notes.what_became_register_rows@6a98ebe5460a", "text": "as is what it became: the register row's id, or where the failures row went"},
-  "err.notes.i_one_drafts": {"version": "err.notes.i_one_drafts@c2e9d589f899", "text": "i is one of its {{list}} {{kind}} drafts, from 0"},
   "err.people.no_person": {"version": "err.people.no_person@6eb534ccded5", "text": "no person {{id}}"},
   "err.people.already_workspace": {"version": "err.people.already_workspace@e5953fc14111", "text": "{{email}} is already in this workspace"},
   "err.people.role_owner_admin_member": {"version": "err.people.role_owner_admin_member@0cdc6ee52d28", "text": "role is owner, admin or member"},
@@ -4735,7 +4718,6 @@ export const PROMPTS: { readonly [K in Key]: { readonly version: string; readonl
   "lessons.start": {"version": "lessons.start@2f17e506e0af", "text": "What the people you work for have taught you, from their own notes on earlier work. Follow each one on this work unless the brief says otherwise:\n{{lines}}"},
   "lessons.step": {"version": "lessons.step@f34ae75db599", "text": "People have had to say these more than once. Do them in this step:\n{{lines}}"},
   "lessons.stop": {"version": "lessons.stop@da2539799a0c", "text": "Before you show this to anyone, go back over it for what people have had to say more than once. Fix what doesn't hold, then stop again:\n{{lines}}"},
-  "lessons.sent_back": {"version": "lessons.sent_back@262f34891027", "text": "Not shown to anyone yet. raea measured what people have asked for before, and this doesn't hold:\n{{lines}}\nFix each one, look at the export again, then stop."},
   "probe.ready": {"version": "probe.ready@cf69a4555172", "text": "raea is checking that it can reach you. Reply with only the word: ready"},
   "run.acp.stopped": {"version": "run.acp.stopped@d25fd6e9eca0", "text": "You've stopped for sign-off: end your turn now, and say nothing more. Their answer comes as your next message."},
   "run.acp.sent": {"version": "run.acp.sent@be1fa31379b1", "text": "Sent for sign-off. Your turn is over: stop here and say nothing more. Their answer (approved, or the changes they want) comes as your next message."},
@@ -5345,7 +5327,7 @@ export const PROMPTS: { readonly [K in Key]: { readonly version: string; readonl
 };
 
 /** a hash over every key's version: the registry's words, in one name a run can record */
-export const BUNDLE = "d0941db10892";
+export const BUNDLE = "268a1b54d2eb";
 
 /** KEY's text with each {{var}} filled from VARS */
 export function say<K extends Key>(key: K, ...vars: keyof Vars[K] extends never ? [] : [Vars[K]]): Prompt {

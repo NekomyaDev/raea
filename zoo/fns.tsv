@@ -10,6 +10,7 @@ story.extract	raea/story-bench	extractor	schema	{"temperature":1,"max_tokens":30
 note.classify	raea/app	-	schema	{"max_tokens":300}	apps/app: host/notes.ts classify, a person's note read as the craft move it asks for
 note.answer	raea/claude-sonnet-5.5	-	schema	{"max_tokens":4000}	apps/app: host/notes.ts answer, the item's agent answering a note through its controls
 note.learn	raea/claude-sonnet-5.5	-	schema	{"max_tokens":8000}	pretty-please: what a note teaches, a piece at a time: whether it lasts, the kept lesson it repeats or goes against, its words and what would stop it happening again (asked by raea cloud, harness/notes.ts at its raea.pin, and by apps/app host/taste.ts)
+edit.made	raea/cloud-media	-	json	{"max_tokens":3000}	pretty-please: whether the next version of a piece made each edit a person asked for, from both versions (call's attach); asked by raea cloud (harness/lessons.ts at its raea.pin)
 research.brief	raea/app	-	json	{"max_tokens":2000,"plugins":[{"id":"web"}]}	apps/app: host/ideate/brain.ts look, a question Ideate looks up on the web, asked of the person's own AI by call's send (its offline evals ask the row's model with OpenRouter's web search)
 piece.revise	raea/claude-sonnet-5.5	-	json	{"max_tokens":32000}	apps/app: host/make.ts revise, a composition revised from its critique (write.ts renders each answer and sends back what fails)
 game.revise	raea/claude-sonnet-5.5	-	json	{"max_tokens":32000}	apps/app: host/revise-play.ts, a game revised from its play critique's P1s (write.ts plays each answer and sends back what fails)

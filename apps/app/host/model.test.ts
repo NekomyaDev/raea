@@ -65,7 +65,7 @@ describe("each caller and its function agree", () => {
     for (const form of Object.keys(FORMS)) expect(input.checks).toContain(form)
     const item = { quote: "move the caption up", why: "", lasts: "always", same: "", against: "", says: "Captions sit high.", words: "Keep captions high.", shared: "", step: "ui / Camera", fix: "check", check: "text-above 62%", target: "", touches: "nothing" } as const
     expect(schemaErrors({ items: [item] }, noteLearnFn.outSchema)).toEqual([])
-    const note = (id: string, project: string): Note => ({ id, text: "x", by: { kind: "person", name: "you" }, at: 1, kind: "edit", place: NOWHERE, cuts: [], test: null, project, run: null, workspace: "desktop", client: null, workflow: null })
+    const note = (id: string, project: string): Note => ({ id, text: "x", by: { kind: "person", name: "you" }, at: 1, kind: "edit", place: NOWHERE, marks: [], cuts: [], test: null, project, run: null, workspace: "desktop", client: null, workflow: null })
     const [once] = hear(note("n1", "p"), [item], [], { read: [], id: () => "ls-1", checks: validCheck })
     expect(proposalOf(once, "watch")).toBeUndefined()
     const [twice] = hear(note("n2", "q"), [{ ...item, same: "ls-1" }], [once], { read: [], id: () => "ls-2", checks: validCheck })

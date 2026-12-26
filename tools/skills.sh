@@ -201,7 +201,7 @@ gen_sdk() {
       const own = tx[file.endsWith(".tsx") ? "tsx" : "ts"].scan(src).exports.filter((n) => n !== "default")
       return [...own, ...[...src.matchAll(/^export \* from ["'"'"']([^"'"'"']+)["'"'"']/gm)].flatMap((m) => names(find(m[1], file), seen))]
     }
-    const skip = /(\.gen\.ts|^test\.tsx|^native-calls\.ts|^prelude\.ts|^pure\.ts|^frame-globals\.ts|^canvas2d\.ts|^page-layout\.ts|^dom-[a-z-]+\.ts)$/
+    const skip = /(\.gen\.ts|^test\.tsx|^native-calls\.ts|^prelude\.ts|^pure\.ts|^frame-globals\.ts|^canvas2d\.ts|^packs\.ts|^page-layout\.ts|^dom-[a-z-]+\.ts)$/
     const files = [...new Bun.Glob("*.{ts,tsx}").scanSync(dir)].filter((f) => !skip.test(f)).sort()
     const rows = files.map((f) => ({ entry: f.startsWith("index.") ? "raea" : "raea/" + f.replace(/\.tsx?$/, ""), file: "sdk/raea/src/" + f, names: [...new Set(names(dir + "/" + f, new Set()))].sort() }))
     console.log(JSON.stringify(rows.sort((a, b) => (a.entry === "raea" ? -1 : b.entry === "raea" ? 1 : a.entry.localeCompare(b.entry)))))
@@ -241,6 +241,7 @@ verb:traces (raea's own session logs, for whoever debugs raea)
 verb:voice (raea.app's Ideate runs it and talks to it in lines of JSON; an agent never does)
 verb:make bake (until BK5: today only --compare, raea's own measure of its bake against Cycles; BK5 teaches <LightBake> and raea make bake light in bevy/lights, docs/bake.feature)
 module:test (raea's test harness, for raea's own tests)
+module:packs (raea check's packs by name, as data; a brief reads them from raea/brief)
 module:page-layout (installed by the entry: a composition reads its layout through the DOM on its refs, docs/layout-reads.feature)
 module:dom-reads (installed by the entry on every ref; what it adds is the web's own API)
 module:dom-tree (installed by the entry on every ref; what it adds is the web's own API)

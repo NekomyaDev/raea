@@ -83,6 +83,7 @@ export const ROUTES = {
     ],
     "calls": [
       "/v1/notes",
+      "/v1/lessons",
       "/v1/projects/:id/note"
     ],
     "targets": [
@@ -215,4 +216,4 @@ export const ROUTES = {
 } as const
 
 /** the Worker's routes a capability is asked on (a call's :name is one segment) */
-export type Call = `/v1/responses` | `/v1/steps/try` | `/v1/libraries/footage` | `/v1/libraries/index` | `/v1/projects/${string}/narrate` | `/v1/notes` | `/v1/projects/${string}/note` | `/v1/triggers/${string}/revise` | `/v1/search` | `/search` | `/v1/swipe` | `/v1/internal/swipe` | `/v1/words` | `/v1/voicebox`
+export type Call = `/v1/responses` | `/v1/steps/try` | `/v1/libraries/footage` | `/v1/libraries/index` | `/v1/projects/${string}/narrate` | `/v1/notes` | `/v1/lessons` | `/v1/projects/${string}/note` | `/v1/triggers/${string}/revise` | `/v1/search` | `/search` | `/v1/swipe` | `/v1/internal/swipe` | `/v1/words` | `/v1/voicebox`

@@ -11,8 +11,3 @@ People have had to say these more than once. Do them in this step:
 ## stop
 Before you show this to anyone, go back over it for what people have had to say more than once. Fix what doesn't hold, then stop again:
 {{lines}}
-
-## sent_back
-Not shown to anyone yet. raea measured what people have asked for before, and this doesn't hold:
-{{lines}}
-Fix each one, look at the export again, then stop.
